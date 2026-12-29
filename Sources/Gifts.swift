@@ -57,12 +57,16 @@ struct Gift: Hashable {
         w("headphones", "pair of headphones", .head, "studio"), w("sweatband", "sweatband", .head, "gym"), w("captain", "captain's hat", .head, "lighthouse"), w("bowler", "bowler hat", .head, "hall"),
         w("beret", "beret", .head, "castle"), w("chef", "chef's hat", .head, "cafe"), w("sprout", "sprout", .head, "greenhouse"), w("stetho", "stethoscope", .neck, "hospital"),
         w("wig", "judge's wig", .head, "courthouse"), w("mask", "theater mask", .face, "theater"), w("cap", "ball cap", .head, "stadium"), w("hardhat", "hard hat", .head, "workshop"),
+        w("mailbox", "mailbox", .side, "post"), w("fedora", "fedora", .head, "skyscraper"), w("bell", "opening bell", .side, "exchange"), w("rocket", "small rocket", .side, "launchpad"),
+        w("laurel", "golden laurel", .head, "museum"), w("popcorn", "bucket of popcorn", .side, "cinema"), w("pilot", "pilot's cap", .head, "airport"), w("bonsai", "bonsai", .side, "teahouse"),
+        w("pixels", "pair of pixel glasses", .face, "arcade"), w("firehat", "fire helmet", .head, "firehouse"), w("lamb", "lamb", .side, "barn"), w("camera", "camera", .neck, "press"),
     ]
     /// From the time of year.
     static let worlds: [Gift] = [
         y("earmuffs", "pair of earmuffs", .head, .lights), y("lollipop", "lollipop", .side, .sweets), y("rainhat", "rain hat", .head, .puddles), y("flowercrown", "flower crown", .head, .bloom),
         y("aviator", "pair of flying goggles", .head, .clouds), y("shades", "pair of sunglasses", .face, .beach), y("ranger", "camp hat", .head, .camp), y("helmet", "space helmet", .head, .moon),
         y("apple", "apple stem", .head, .orchard), y("shroom", "mushroom cap", .head, .mushroom), y("conductor", "conductor's cap", .head, .railway),
+        y("skyhat", "skyline hat", .head, .chicago), y("visor", "sun visor", .head, .losangeles), y("liberty", "green crown", .head, .newyork), y("rhinestone", "rhinestone hat", .head, .nashville), y("karl", "bank of fog", .head, .sanfrancisco),
         Gift(id: "santa", title: "Santa hat", spot: .head, from: .world(.christmas)),
     ]
     static let holidays: [Gift] = [
@@ -112,7 +116,7 @@ struct Gift: Hashable {
     var hooray: String {
         switch id {
         case "gold": "Pip turned gold!"
-        case "earth": "I have OCEANS!"
+        case "earth": "I have oceans."
         case "orange": "I’m an orange! Give me a squeeze!"
         default: spot == .skin ? "Pip is \(Self.a(name.lowercased()))!" : "Pip got \(a)!"
         }

@@ -31,6 +31,7 @@ extension AppDelegate {
             ActionItem("About Pip the Timer") { [weak self] in self?.openAbout() },
             .separator(),
             ActionItem("Settings…", key: ",") { [weak self] in self?.openSettings() },
+            ActionItem("Blocked Sites…", key: "b") { [weak self] in self?.openSites() },
             ActionItem("Restore a Backup…") { [weak self] in self?.openBackups() },
             .separator(),
             NSMenuItem(title: "Hide Pip the Timer", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"),
@@ -148,6 +149,7 @@ extension AppDelegate {
         items += [
             .separator(),
             ActionItem("Keep Me on Task", on: focus.on) { [weak self] in guard let self else { return }; setFocus(!focus.on); sounds.play(.tap); settings.refresh() },
+            ActionItem("Blocked Sites…", key: "b") { [weak self] in self?.openSites() },
         ]
         if focus.on, let p = focus.place, model.hasTimer, !model.finished {
             items.append(!focus.isMarked(p.id) ? ActionItem("\(p.name) Is Not for Work") { [weak self] in self?.focus.mark(p) }
@@ -155,7 +157,7 @@ extension AppDelegate {
         }
         items += [
             .separator(),
-            ActionItem("Today: \(game.today.count) of \(game.size.rawValue) Sessions…", key: "d") { [weak self] in self?.openToday() },
+            ActionItem("Today: \(game.today.count) of \(game.target) Sessions…", key: "d") { [weak self] in self?.openToday() },
             submenu("Working On", game.labels.map { l in
                 let item = ActionItem(l.name, on: !game.onBreak && l == game.label) { [weak self] in self?.today.choose(l) }
                 item.image = Icon.menu(l.icon)

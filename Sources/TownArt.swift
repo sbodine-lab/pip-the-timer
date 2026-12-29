@@ -19,12 +19,16 @@ enum TownArt {
         if low(name) { return 1.2 }
         if name.hasPrefix("oak") || ["pine", "litpine", "lamp", "lolly", "gumdrop", "cane", "penguin", "tulips", "puff", "moonrock", "crystal", "appletree", "shroom", "hedgehog", "earth"].contains(name) { return 1.9 }
         if name.hasPrefix("villa") || name.hasPrefix("aerostat") || ["site", "bigtree", "gingerbread", "bigduck", "cherry", "dome", "bigshroom", "station"].contains(name) { return 3.6 }
-        return ["hq": 5.4, "campus": 4.2, "sleigh": 4.6, "palm": 2.6][name] ?? 3.1
+        if name.hasPrefix("skyline") { return 7.8 }
+        return ["hq": 5.4, "campus": 4.2, "sleigh": 4.6, "palm": 2.6, "bean": 3.6, "hillsign": 3.6, "liberty": 4.4, "guitar": 4.4, "goldengate": 4.0, "cablecar": 2.6, "tacotruck": 2.6, "bigscreen": 4.0, "pretzel": 2.6, "honkytonk": 3.6, "office1": 3.6, "office2": 4.4, "office3": 4.6, "office4": 5.4, "quad": 4.4, "gridiron": 3.8, "a2-marquee": 3.6, "a2-law": 3.6, "a2-hall": 3.6, "a2-tower": 4.6, "a2-bowl": 3.6][name] ?? 3.1
     }
     /// The grand ones need more room above them.
     private static let grand: [String: CGFloat] = ["tower": 5, "shop": 3.6, "cabin": 3.6, "library": 3.6, "lab": 3.6, "studio": 4.2, "gym": 3.8, "lighthouse": 4.6, "hall": 4.4, "castle": 4.4, "wheel": 4.4, "balloon": 4.6,
-                                                   "cafe": 4.8, "greenhouse": 3.6, "hospital": 4.4, "courthouse": 4.4, "theater": 4, "stadium": 3.6, "workshop": 4.4]
-    static func middle(_ name: String) -> CGFloat { guests[name]?.middle ?? (low(name) ? 0.15 : name.hasPrefix("aerostat") ? 1.25 : 0.82) }
+                                                   "cafe": 4.8, "greenhouse": 3.6, "hospital": 4.4, "courthouse": 4.4, "theater": 4, "stadium": 3.6, "workshop": 4.4,
+                                                   "post": 4, "skyscraper": 5.4, "exchange": 4.4, "launchpad": 4.6, "museum": 4.4, "cinema": 4.4, "airport": 4.6, "teahouse": 4.4, "arcade": 4, "firehouse": 4.6, "barn": 4.4, "press": 4.6]
+    static func middle(_ name: String) -> CGFloat { guests[name]?.middle ?? tall[String(name.prefix(7))] ?? (low(name) ? 0.15 : name.hasPrefix("aerostat") ? 1.25 : 0.82) }
+    /// Offices, whose pictures are taken from higher up.
+    private static let tall: [String: CGFloat] = ["office2": 1.5, "office3": 1.75, "office4": 2.1]
     /// Things on wheels, which come four times, a quarter turn to the left each.
     private static func low(_ name: String) -> Bool { ["car", "taxi", "rover", "loco", "wagon"].contains { name.hasPrefix($0) && name.dropFirst($0.count).allSatisfy(\.isNumber) } }
     /// Parts that move share the numbers of their guest, so they can be laid right over each other.

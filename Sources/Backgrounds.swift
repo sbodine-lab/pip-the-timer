@@ -2,14 +2,22 @@ import AppKit
 
 enum Theme: String, CaseIterable {
     /// In the order you pick from: four deep ones, then four soft ones.
-    case original, snow, mono, tide, horizon, clay, matcha, christmas
+    case original, snow, mono, tide, horizon, clay, matcha, denim
+    /// Always there too: the ones where something happens. Drawn in `BigIdea`.
+    case skyline, coldbrew, vinyl, ticker, notebook, gameday, neon, nighttrain
+    /// Only while it is that.
+    case christmas
     /// The ones that take turns, two each week. See `Weekly`.
     case aurora, moon, citrus, melon, blossom, lavender, cobalt, cloud
     case frost, cocoa, bubblegum, caramel, puddle, thunder, lagoon, sandbar, ember, pine, orbit, comet, apple, wheat, pumpkin, phantom, maple, plum
-    static let originals: [Theme] = [.original, .snow, .mono, .tide, .horizon, .clay, .matcha, .christmas]
+    static let originals: [Theme] = [.original, .snow, .mono, .tide, .horizon, .clay, .matcha, .denim]
+    static let bold: [Theme] = [.skyline, .coldbrew, .vinyl, .ticker, .notebook, .gameday, .neon, .nighttrain], always = originals + bold
     var title: String {
         switch self {
         case .original: "Classic"
+        case .coldbrew: "Cold Brew"
+        case .gameday: "Game Day"
+        case .nighttrain: "Night Train"
         case .mono: "Ink"
         case .moon: "Moonlight"
         default: rawValue.capitalized
@@ -41,6 +49,15 @@ enum Theme: String, CaseIterable {
         case .horizon: Paint(left: 0x8A6AA6, tray: 0x3A2F63, end: 0xC9563F, idea: "the sun crosses the sky and is down when the time is up")
         case .clay: Paint(left: 0xEFB59A, tray: 0xFAF3EC, ink: 0x43261C, end: 0xC9543A)
         case .matcha: Paint(left: 0xBFD09E, tray: 0xF6F6EC, ink: 0x2C3A22, end: 0x5D8040)
+        case .denim: Paint(left: 0x4C6E9C, tray: 0x1D2C45, end: 0xC9563F)
+        case .skyline: Paint(left: 0x2B3A63, tray: 0x121A31, end: 0xC9563F, idea: "a city at night, and every bit of work puts on another light")
+        case .coldbrew: Paint(left: 0xDDBB98, tray: 0xFBF6EF, ink: 0x33200F, end: 0x7A4A2B, idea: "a cold coffee that is drunk as the time goes")
+        case .vinyl: Paint(left: 0x3F3F47, tray: 0x17171A, end: 0xC2404E, idea: "a record, with the needle on its way to the label")
+        case .ticker: Paint(left: 0x1B4A37, tray: 0x0D1714, end: 0x1E7A50, idea: "a line that climbs as you work")
+        case .notebook: Paint(left: 0xFBE48A, tray: 0xFFFEFA, ink: 0x26324A, end: 0x3F62A6, idea: "a marker over the lines, and it comes off with the time")
+        case .gameday: { let c = TeamColors.now.fit; let e = c.ink == 0xFFFFFF ? c.first : Look.between(c.second, c.first, 0.5); return Paint(left: c.first, tray: c.second, ink: c.ink == 0xFFFFFF ? 0xFFFFFF : 0x1A1A1E, end: Look.contrast(e, c.ink) >= 3 ? e : c.first, last: c.ink, idea: "a field in your two colors") }()
+        case .neon: Paint(left: 0xD93C86, tray: 0x140C26, end: 0xB8327A, idea: "a neon tube, lit as far as the time goes")
+        case .nighttrain: Paint(left: 0x2F4470, tray: 0x101830, end: 0xB8603A, idea: "a small train that is in when the time is up")
         case .christmas: Paint(left: 0xB5303A, tray: 0x153F2E, end: 0xB5303A)
         // After dark
         case .aurora: Paint(left: 0x2C9C80, tray: 0x111A3A, end: 0x7446B0, edge: 0x4C5DB4, idea: "one color runs into another, like northern lights")
@@ -126,6 +143,7 @@ final class StillShape: CAShapeLayer {
 final class BackgroundView: NSView {
     private let base = StillLayer(), dim = StillLayer(), bar = StillLayer(), pulse = StillLayer()
     /// The few themes with one thing to show, on top of the time left: the sun and its hill, the moon, the water, a ring, the sand, a planet.
+    private let big = BigIdea()
     private let scene = StillLayer(), sun = StillLayer(), shape = StillShape(), glow = StillGradient(), rind = StillLayer(), warmth = StillGradient()
     // What makes it a solid thing: the time left is a block lying in a tray, and all of it is lit from above.
     private let hollow = StillGradient(), cast = StillGradient(), brink = StillLayer(), sheen = StillGradient(), glint = StillGradient(), under = StillLayer()
@@ -150,24 +168,26 @@ final class BackgroundView: NSView {
         glint.colors = [white(1, 0), white(1), white(1, 0)]
         sheen.locations = [0, 0.45, 0.45, 1]
         under.backgroundColor = CGColor(gray: 0, alpha: 0.10); under.isHidden = true
-        for l in [base, dim, hollow, cast, bar, scene, brink, sheen, glint, under, pulse] { root.addSublayer(l) }
+        for l in [base, dim, hollow, cast, bar, big, scene, brink, sheen, glint, under, pulse] { root.addSublayer(l) }
     }
     required init?(coder: NSCoder) { fatalError() }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     static func cornerRadius(_ height: CGFloat) -> CGFloat { min(18, 0.24 * height) }
 
+    /// The end of a small start is something done and no alarm: it keeps its colors, all filled up.
+    var soft = false
     func update(theme: Theme, model: TimerModel, alarmHovered: Bool) {
         guard let root = layer else { return }
         let w = bounds.width, h = bounds.height
-        let finished = model.rings, active = model.hasTimer && !finished // one you stopped yourself keeps its colors
-        let fraction = model.fraction, hue = finished ? 0 : model.open || model.finished ? 0.34 : 0.34 * fraction // counting up never runs out, so Classic stays green
+        let won = soft && model.rings, finished = model.rings && !won, active = model.hasTimer && !finished // one you stopped yourself keeps its colors
+        let fraction = won ? 1 : model.fraction, hue = finished ? 0 : model.open || model.finished ? 0.34 : 0.34 * fraction // counting up never runs out, so Classic stays green
         let fill = CGRect(x: 0, y: 0, width: w * fraction, height: h)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         root.cornerRadius = Self.cornerRadius(h)
-        for l in [base, dim, scene, pulse] { l.frame = bounds }
+        for l in [base, dim, scene, pulse, big] { l.frame = bounds }
         dim.isHidden = true
         bar.isHidden = !active
         bar.frame = fill
@@ -182,6 +202,8 @@ final class BackgroundView: NSView {
 
         let p = theme.paint
         if theme != .original { base.backgroundColor = hex(finished ? p.end : p.tray); bar.backgroundColor = hex(p.left) }
+        big.draw(theme, bounds.size, left: fraction, on: model.hasTimer, finished: finished, busy: alarmHovered)
+        if BigIdea.themes.contains(theme) { bar.isHidden = true }
         switch theme {
         case .aurora:
             glow.frame = bounds

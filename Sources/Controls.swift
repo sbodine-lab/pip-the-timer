@@ -25,6 +25,9 @@ final class CapsuleButton: NSButton {
     private var pressed = false, held = false
     var ink = NSColor.white { didSet { if ink != oldValue { needsDisplay = true } } }
 
+    /// The main one after a small start, where nothing rings: green words and not the red of an alarm.
+    var soft = false { didSet { if soft != oldValue { needsDisplay = true } } }
+
     init(text: String = "", symbol: String? = nil, tip: String, onPress: @escaping () -> Void) {
         self.text = text
         symbolName = symbol
@@ -86,7 +89,7 @@ final class CapsuleButton: NSButton {
     private var isStop: Bool { if case .stop = look { true } else { false } }
     private var fontSize: CGFloat { if case .stop(let s) = look { s } else { roomy ? 13 : 11 } }
     private var gap: CGFloat { fontSize * 0.5 }
-    private var wordColor: NSColor { isStop ? NSColor(cgColor: hsb(0, 0.8, 0.55))! : ink }
+    private var wordColor: NSColor { isStop ? NSColor(cgColor: soft ? hsb(0.36, 0.75, 0.34) : hsb(0, 0.8, 0.55))! : ink }
     private var padding: NSSize { isStop ? NSSize(width: 0.75 * fontSize, height: 0.3 * fontSize) : roomy ? NSSize(width: 12, height: 4) : NSSize(width: 7, height: 2) }
     private var label: NSAttributedString {
         NSAttributedString(string: text, attributes: [

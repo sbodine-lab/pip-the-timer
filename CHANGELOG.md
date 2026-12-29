@@ -1,3 +1,59 @@
+# 12.0
+December 29, 2026
+- Your town is now a trip. You start in Ann Arbor, and every session helps build what the place is known for. When it's all standing, pick where to go next.
+- Sessions you already finished count toward your first place.
+- No more light, medium or heavy days. Pip sets the goal from how you usually work, so it stays in reach.
+- On a slow day Pip looks in: in the afternoon, around five, in the evening and before something is due. Never on a call or while you type. "Not today" is always fine. Settings turns it off.
+- Deadlines can have a time. Try "essay today 5pm".
+- Tell Pip what it's all for in Settings, and he brings it up when it helps.
+- Look back at any place you've built.
+- Holidays come to wherever you are. Settings turns them off.
+- Fixed: the alarm rang during calls. Now it's one soft sound.
+- Fixed: on a day that was already done, Pip never came to get you after a break. Now he comes once.
+- Free and open source again.
+
+# 11.3
+December 28, 2026
+- Choosing Campus no longer closes Pip, or stops it from opening.
+
+# 11.2
+December 28, 2026
+- Start over whenever you like. Settings, More, Reset. Blocked sites stay blocked, and your old town is saved in Restore a Backup.
+
+# 11.1
+December 28, 2026
+- Fewer words. Lines that only repeated what you could already see are gone, all over the app.
+
+# 11.0
+December 28, 2026
+- Pick how Pip talks: Bubbly, Calm, Hype, Strict, Deadpan, Fancy or Drill Sergeant. Hear each one first. Settings, How Pip talks.
+- Start small. Pick one tiny step and five minutes. When they're up it counts, and one click keeps going in the same building.
+- Breaks have things to do: a few short games, a stretch, a breath, a walk through town, or the news.
+- When a break is over and you're still away, Pip comes to get you. Say "Done for now" and he leaves you be. Settings turns it off.
+- The news is one story at a time, short, with more about it if you want it. Then it ends.
+- Eight new themes where something happens as the time goes by.
+- Something happens around the timer when the time is up. It goes with the theme, or pick your own in Settings.
+- In school? Put in your exams and Pip shows how long each one has, how many hours went into it, and which to start with.
+- Your town can be on a campus.
+- Pip talks less, and in plainer words. Settings and the welcome are easier to read too.
+- Where your town is comes near the start of the welcome.
+- Fixed: Pip could quit by itself while checking blocked sites.
+
+# 10.1
+December 28, 2026
+- Real news turns up in your town. When several newsrooms cover the same story, something for it stands on your street. Click it for the short version.
+- Headlines open inside Pip now, with the publisher's own short summary. The full article is one more click, if you want it.
+- Pop culture is a topic, next to business, politics and the rest.
+- Your town can be in Chicago, Los Angeles, New York, Nashville or San Francisco. Settings, World.
+- Going for a job? Add the companies and each one gets an office in your town, from the first application to the offer. Click the town's sign, Your Companies. The list stays on your Mac.
+- Blocked sites have a window of their own. See what is shut, add a site or a whole kind of site, and change what you read when you open one. ⌘B opens it.
+- Twelve more kinds of work, from email to video to travel, each with its own building. Press Add on Today to see them all in four groups.
+- Room for ten kinds of work on Today.
+- Christmas comes down on December 27, and the winter takes over.
+- A new alarm called Cuckoo, and a new theme called Denim.
+- The welcome is new. Take it again from the Help menu, and everything you built stays.
+- There is something new to find for the hours you put in.
+
 # 10.0
 December 25, 2026
 - The town turns into a new world on the first of every month. Settings, World brings back one you've been to.

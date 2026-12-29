@@ -145,7 +145,7 @@ final class WardrobePage: NSView {
 }
 
 /// One of the six words over the shelf. The line under the open one slides.
-private final class WordTab: SoftButton {
+final class WordTab: SoftButton {
     var on = false { didSet { if on != oldValue { setAccessibilityValue(on ? "chosen" : ""); needsDisplay = true } } }
     private var words: NSAttributedString { NSAttributedString(string: title, attributes: [.font: roundedFont(13, .semibold), .foregroundColor: on || hot ? NSColor.labelColor : .secondaryLabelColor]) }
     override var fittingSize: NSSize { NSSize(width: ceil(NSAttributedString(string: title, attributes: [.font: roundedFont(13, .semibold)]).size().width) + 18, height: 26) }

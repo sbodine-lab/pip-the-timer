@@ -27,8 +27,24 @@ Touch.firmOverride = ProcessInfo.processInfo.environment["FIRM"].map { _ in true
 // Whether someone really is on a call right now is none of the checks' business.
 Calls.pretend = false
 
+// Nothing comes up on the screen of whoever is working here, takes the keyboard or a shortcut, or shows in the menu bar. ONSCREEN=1 shows it all.
+let hidden = ProcessInfo.processInfo.environment["ONSCREEN"] == nil && ProcessInfo.processInfo.environment["PHOTO"] == nil
+if hidden { PaperWindows.install(); HotKeys.takes = false; AppDelegate.inMenuBar = false }
+
+// Nor does a check look anything up, or have anything written that comes out different every time.
+let realLook = Known.look, realWrite = Brief.write
+Known.look = { $1(nil) }; Brief.write = { $1(nil) }
+func setLive() { Known.look = realLook; Brief.write = realWrite }
+
 switch CommandLine.arguments.dropFirst().first {
 case "work": work()
+case "year": townYear(); result("year")
+case "firms": firms(); result("firms")
+case "dates": savedAndDated(); result("dates")
+case "rewards": rewards(); result("reward")
+case "trip": tripPictures(CommandLine.arguments[2])
+case "page": pageTowns(CommandLine.arguments[2])
+case "journey": journey(); nudges(); result("journey and nudge")
 case "cost": cost()
 case "gallery": gallery(CommandLine.arguments[2])
 case "sheets": sheets(CommandLine.arguments[2])
@@ -47,6 +63,8 @@ case "sounds":
 case "setup": setupPictures(CommandLine.arguments[2])
 case "settings": settingsPictures(CommandLine.arguments[2])
 case "paper": paperLive()
+case "breaks": breaks(CommandLine.arguments.dropFirst(2).first)
+case "briefs": briefsLive()
 default: logic()
 }
 UserDefaults().removePersistentDomain(forName: suite)

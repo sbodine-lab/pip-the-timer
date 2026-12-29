@@ -6,18 +6,7 @@ func townYear() {
     let ny = zone("America/New_York")
     func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12, _ min: Int = 0, _ c: Calendar? = nil) -> Date { let c = c ?? ny; return c.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))! }
 
-    // Worlds. They turn at midnight, like holidays.
-    let year = World.allCases
-    for y in 2026...2032 { for (i, w) in year.enumerated() {
-        let last = ny.range(of: .day, in: .month, for: at(y, i + 1, 1))!.count
-        check(World.on(at(y, i + 1, i == 0 ? 2 : 1, 0, 0), ny), w, "\(w) opens in \(y)"); check(World.on(at(y, i + 1, last, 23, 59), ny), w, "and stays to the end")
-    } }
-    check(World.on(at(2027, 1, 1, 0, 0), ny), .christmas, "New Year's Day is still Christmas"); check(World.on(at(2027, 1, 1, 23, 59), ny), .christmas, "all of it"); check(World.on(at(2027, 1, 2, 0, 0), ny), .lights, "and January 2 is not")
-    check(World.on(at(2028, 2, 29), ny), .sweets, "a leap day"); check(World.on(at(2028, 3, 1, 0, 0), ny), .puddles, "and the day after"); check(World.on(at(2026, 12, 31, 23, 59), ny), .christmas, "the last minute of the year")
-    for c in [zone("Pacific/Kiritimati"), zone("Pacific/Pago_Pago"), zone("Asia/Kolkata")] { check(World.on(at(2027, 4, 1, 0, 0, c), c), .bloom, "midnight in \(c.timeZone.identifier)"); check(World.on(at(2027, 3, 31, 23, 59, c), c), .puddles, "and a minute before") }
-    var buddhist = Calendar(identifier: .buddhist); buddhist.timeZone = ny.timeZone; check(World.on(at(2027, 6, 5), buddhist), .beach, "whatever calendar the Mac has")
-    check((1...31).compactMap { World.opens(at(2027, 1, $0), ny) }, [.lights], "one first day in January"); check((0..<365).compactMap { World.opens(ny.date(byAdding: .day, value: $0, to: at(2027, 1, 2))!, ny) }, year, "and each opens once a year")
-    for w in year { check(w.day.count, 4, "a sky in \(w)"); check(w.hello.contains("!") || w.hello.contains("\u{2014}"), false, "a calm hello in \(w)") }
+    for w in World.allCases { check(w.day.count, 4, "a sky in \(w)"); check(w.hello.contains("!") || w.hello.contains("\u{2014}"), false, "a calm hello in \(w)") }
     let wet = { (w: World, m: Int) in (1...28).filter { Weather(at(2027, m, $0), calendar: ny, world: w).rain }.count }
     check((10...18).contains(wet(.puddles, 3)), true, "rain on about half the days: \(wet(.puddles, 3))"); check([World.moon, .clouds, .beach, .lights, .christmas].allSatisfy { wet($0, 6) == 0 }, true, "and never on the moon")
     check((2...28).filter { Weather(at(2027, 3, $0), calendar: ny, world: .puddles).bow }.allSatisfy { d in let was = Weather(at(2027, 3, d - 1), calendar: ny, world: .puddles).rain; return was && !Weather(at(2027, 3, d), calendar: ny, world: .puddles).rain }, true, "a rainbow the day after rain")
@@ -49,15 +38,15 @@ func townYear() {
     // What is saved, and what can be picked.
     let id = "local.simpletimer.tests.year", s = UserDefaults(suiteName: id)!; s.removePersistentDomain(forName: id); defer { s.removePersistentDomain(forName: id) }
     let g = Game(defaults: s); g.now = { at(2027, 6, 9) }
-    check(g.worldChoice, .year, "changes with the year at first"); check(g.world, .beach, "June"); check(g.worldChoices.map(\.title), ["Changes with the year", "Always Christmas", "Plain"], "nothing about what is to come")
-    s.set(1, forKey: "holiday"); check(g.worldChoice, .christmas, "an old Always Christmas"); check(g.world, .christmas, "is the Christmas world"); check(g.holiday, .christmas, "with all of it")
-    s.set(2, forKey: "holiday"); check(g.worldChoice, .plain, "an old Off"); check(g.world == nil && g.holiday == nil, true, "is only the seasons"); s.set(0, forKey: "holiday"); check(g.worldChoice, .year, "an old On the day")
-    s.set("nowhere", forKey: "world"); check(g.worldChoice, .year, "a world there never was"); s.removeObject(forKey: "world")
-    g.remember(g.now()); check(g.worldsKept, [.beach], "one session keeps it"); check(g.guestsMet, [Guest.now(g.now())], "and meets the guest"); g.remember(g.now()); check(g.worldsKept.count + g.guestsMet.count, 2, "once")
-    g.now = { at(2027, 7, 9) }; g.remember(g.now()); check(g.worldChoices, [.year, .world(.beach), .world(.camp), .christmas, .plain], "in the order of the year")
-    g.worldChoice = .world(.beach); check(g.world, .beach, "beach in July"); check(s.integer(forKey: "holiday"), 0, "saved next to the old one"); check(Game(defaults: s).worldChoice, .world(.beach), "and kept")
-    g.worldChoice = .plain; g.now = { at(2027, 8, 9) }; g.remember(g.now()); check(g.worldsKept, [.beach, .camp], "a world you have not seen stays a surprise"); check(s.string(forKey: "world"), nil, "nothing left of the last one")
-    g.worldChoice = .christmas; g.remember(g.now()); check(g.worldChoices.filter { $0.title.contains("Christmas") }.count, 1, "Christmas is there once"); g.worldChoice = .year
+    check(g.holidays, true, "holidays come by themselves"); s.set(1, forKey: "holiday"); check(g.holidays, true, "an old Always Christmas"); s.set(2, forKey: "holiday"); check(g.holidays, false, "an old Off"); check(g.holiday == nil, true, "is only the seasons"); s.set(0, forKey: "holiday")
+    for w in World.allCases { // each of them, from nothing to a few sessions, dressed and undressed
+        let id = "local.simpletimer.tests.each", s = UserDefaults(suiteName: id)!; s.removePersistentDomain(forName: id); defer { s.removePersistentDomain(forName: id) }
+        let g = Game(defaults: s); g.settle(w); g.now = { at(2027, 6, 9) }
+        check(g.world, w, "\(w.title) is on"); _ = g.wearing; g.turnSeason(); for _ in 0..<3 { _ = g.finish(worked: 1500); _ = g.receive() }
+        for one in g.have { g.wear(one, true); g.wear(one, false); g.putOn(one) }; if let its = w.outfit { check(g.have.contains(its), true, "\(w.title) leaves something") }; _ = Game(defaults: s).wearing
+    }
+    g.remember(g.now()); check(g.guestsMet, [Guest.now(g.now())], "a session meets the guest"); g.remember(g.now()); check(g.guestsMet.count, 1, "once")
+    g.now = { at(2027, 7, 9) }; g.remember(g.now()); g.now = { at(2027, 8, 9) }; g.remember(g.now())
     let met = g.guestsMet.first { $0 != Guest.now(g.now()) }!; g.guestBack = met; check(g.guests.map(\.guest), [Guest.now(g.now()), met], "someone back next to this week's"); check(g.guests[1].line.hasSuffix("Back for a visit."), true, "and says so")
     g.guestBack = Guest.all.first { !g.guestsMet.contains($0) }; check(g.guestBack == nil, true, "nobody you never met"); g.guestBack = Guest.now(g.now()); check(g.guests.count, 1, "nobody twice"); g.guestBack = nil
 
@@ -70,7 +59,6 @@ func townYear() {
     let mid = UserDefaults(suiteName: id + ".menu")!, m = Game(defaults: mid); mid.removePersistentDomain(forName: id + ".menu"); defer { mid.removePersistentDomain(forName: id + ".menu") }
     check(TownMenu.guestBook(m) { _ in } == nil, true, "no guest book while it is empty"); m.meet(who); let book = TownMenu.guestBook(m) { _ in }!
     check(book.submenu!.items.map(\.title), ["A narwhal"], "only who you met"); check(book.submenu!.items[0].image != nil, true, "with a picture")
-    check(TownMenu.world(m) { _ in }.submenu!.items.filter { !$0.isSeparatorItem }.map(\.title), ["Changes with the Year", "Always Christmas", "Plain"], "the menu says no more than that")
 
     findAll()
 }
@@ -79,7 +67,7 @@ func townYear() {
 private func findAll() {
     let size = NSSize(width: 416, height: 420), was = Stage.moves; Stage.moves = false; defer { Stage.moves = was }
     func scene(_ w: World, _ light: String, _ n: Int, _ v: Visitors) -> TownScene {
-        let t = someDay(2027, World.allCases.firstIndex(of: w)! + 1, 15, light)
+        let t = someDay(2027, World.allCases.firstIndex(of: w)! % 12 + 1, 15, light)
         return TownScene(someTown(n), best: n, size: size, weather: Weather(t, holiday: w == .christmas ? .christmas : nil, world: w), pip: Pip.picture(.happy, []), rising: nil, visitors: v)
     }
     /// Somewhere on it a tap gives its line.

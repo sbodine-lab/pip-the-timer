@@ -151,9 +151,9 @@ extension Game {
     /// A world stays for a month, so what comes with it goes on only where he has nothing.
     private var seasonal: [Gift] {
         let party = holiday?.outfit, on = store.bool(forKey: "pip.noSanta") ? [] : [party].compactMap { $0 }
-        guard let w = place, w.outfit != party, store.string(forKey: "pip.noWorld") != w.rawValue else { return on }
+        guard let w = place, let its = w.outfit, its != party, store.string(forKey: "pip.noWorld") != w.rawValue else { return on }
         let his = on + chosen.filter(has)
-        return his.count >= Self.most || his.contains(where: w.outfit.clashes) ? on : on + [w.outfit]
+        return his.count >= Self.most || his.contains(where: its.clashes) ? on : on + [its]
     }
     /// A new season starts with its own outfit on. Whoever took one off is left alone until the next.
     func turnSeason() {
@@ -200,7 +200,7 @@ extension Game {
         store.removeObject(forKey: "pip.own")
         let party = holiday?.outfit
         // What you chose stays on, and what you took off stays off, until the season turns.
-        if let w = place, g.spot == w.outfit.spot, !(on && g == w.outfit) { store.set(w.rawValue, forKey: "pip.noWorld") }
+        if let w = place, let its = w.outfit, g.spot == its.spot, !(on && g == its) { store.set(w.rawValue, forKey: "pip.noWorld") }
         if g == party { store.set(!on, forKey: "pip.noSanta"); if on { return } }
         if on, g.spot == party?.spot { store.set(true, forKey: "pip.noSanta") }
         chosen = chosen.filter { $0 != g && !(on && $0.spot == g.spot) } + (on ? [g] : [])

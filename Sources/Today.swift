@@ -13,7 +13,7 @@ final class Today: NSObject, NSTextFieldDelegate {
     private weak var newPick: BuildingPicker?
     /// The kind of work, or the town, getting another name.
     private var renaming: Label?, naming = false
-    private var asking: Bool { adding || dating || naming || renaming != nil }
+    private var asking: Bool { adding || dating || naming || renaming != nil || seeking || reading == .coming || reading == .small }
     /// The card on the page now, if one is.
     private(set) var card: Postcard?
     private var later: Postcard?
@@ -38,6 +38,7 @@ final class Today: NSObject, NSTextFieldDelegate {
         w.onClosed = { [weak self] in
             guard let self, !starting else { return }
             app.dropPlan()
+            app.room.leave()
             if !app.model.hasTimer { game.onBreak = false } // a break nobody started is not waiting there tomorrow
         }
         adding = false; dating = false; naming = false; renaming = nil
@@ -46,10 +47,10 @@ final class Today: NSObject, NSTextFieldDelegate {
         if !w.isVisible || built { card = nil }
         app.dropPlan()
         if !w.isVisible || built { reading = .no; unwrapping = false }
-        justDone = built && game.today.count == game.size.rawValue
-        if !w.isVisible { typed = ""; undo = nil; weekBack = 0; if noteSeen || recordDay != nil && recordDay != game.day(game.now()) { note = nil }; tab = .today; if gotSeen == game.got { game.got = [] } }
+        justDone = built && game.today.count == game.target
+        if !w.isVisible { typed = ""; undo = nil; weekBack = 0; if noteSeen || recordDay != nil && recordDay != game.day(game.now()) { note = nil }; tab = .today; if gotSeen == game.got { game.got = [] }; if raisedSeen != nil, raisedSeen == game.raised { game.raised = nil }; choosing = false; visiting = nil; if castSeen != nil, castSeen == game.cast { game.cast = nil }; shelving = false }
         if built {
-            tab = .today
+            tab = .today; shelving = false; seeking = false; choosing = false; visiting = nil
             // Said once, when it happens, here or on the timer. What the app has to say goes first.
             if !said, note == nil, let last = game.sessions.last, let r = game.record(last) { say(record: r) }
         } else {
@@ -73,7 +74,7 @@ final class Today: NSObject, NSTextFieldDelegate {
     }
 
     /// After going back to a backup: nothing said, offered or half done on the page belongs to what is there now.
-    func startOver() { card = nil; later = nil; undo = nil; note = nil; weekBack = 0; game.got = []; game.came = false; unwrapping = false; reading = .no; tab = .today }
+    func startOver() { card = nil; later = nil; undo = nil; note = nil; weekBack = 0; game.got = []; game.cast = nil; game.raised = nil; choosing = false; visiting = nil; game.came = false; unwrapping = false; shelving = false; seeking = false; reading = .no; tab = .today }
 
     /// A day begins with the window open. The first one of a month brings the card, like the first open does.
     func newDay() {
@@ -113,9 +114,10 @@ final class Today: NSObject, NSTextFieldDelegate {
 
     func open(_ t: Tab) {
         guard t != tab || special else { return }
+        if t == .town { app.paper.fetch() }
         let all = Tab.allCases, side: CGFloat = special || all.firstIndex(of: t)! > all.firstIndex(of: tab)! ? 1 : -1
         tab = t
-        game.got = []; unwrapping = false; reading = .no
+        game.got = []; game.cast = nil; game.raised = nil; choosing = false; visiting = nil; unwrapping = false; shelving = false; seeking = false; reading = .no; app.room.leave()
         card = nil; naming = false; renaming = nil; adding = false
         app.sounds.play(.tap)
         build(from: side)
@@ -126,7 +128,7 @@ final class Today: NSObject, NSTextFieldDelegate {
     /// The box waiting beside Pip, when there is one.
     private weak var gift: PresentBox?
     /// Something to show before the usual pages: what Pip just got, a present, a postcard or the paper.
-    private var special: Bool { !game.got.isEmpty || unwrapping || card != nil || reading != .no }
+    private var special: Bool { !game.got.isEmpty || game.cast != nil || game.raised != nil || choosing || shelving || seeking || unwrapping || card != nil || reading != .no }
     func unwrap() {
         guard game.waiting > 0 else { return }
         game.got = []; unwrapping = true
@@ -147,19 +149,46 @@ final class Today: NSObject, NSTextFieldDelegate {
         return s
     }
 
+    /// What is new goes first, then whatever was opened, then the day or the town.
+    private func page() -> [NSView] {
+        if !game.got.isEmpty { return giftPage(game.got) }
+        if let m = game.cast { return castPage(m) }
+        if let w = game.raised { return raisedPage(w) }
+        if choosing { return choicePage() }
+        if shelving { return shelfPage() }
+        if seeking { return firmsPage() }
+        if unwrapping { return presentPage() }
+        if let card { return cardPage(card) }
+        if let told { return storyPage(told) }
+        switch reading {
+        case .room: return roomPage()
+        case .doing: return doingPage()
+        case .coming: return comingPage()
+        case .small: return smallPage()
+        case .paper: return paperPage()
+        case .topics: return topicsPage()
+        case .no, .story: break
+        }
+        switch tab { case .today: return todayPage(); case .town: return townPage(); case .pip: return pipPage() }
+    }
+
     private var high: CGFloat = 0
     /// `side` is where a new page comes in from.
     private func build(from side: CGFloat = 0) {
         guard let window else { return }
         entry = nil; timeLine = nil; street = nil; town = nil; pip = nil
         shownState = shown
-        if working { reading = .no } // the paper is for breaks
+        if working { reading = .no; app.room.leave() } // the paper and the games are for breaks
         game.pose()
-        let stack = NSStackView(views: !game.got.isEmpty ? giftPage(game.got) : unwrapping ? presentPage() : card.map(cardPage) ?? (reading == .paper ? paperPage() : reading == .topics ? topicsPage() : tab == .today ? todayPage() : tab == .town ? townPage() : pipPage()))
+        let stack = NSStackView(views: page())
         stack.orientation = .vertical
         stack.spacing = 20
         for v in stack.views { // small words belong to what is above them
-            if v.identifier?.rawValue == "title", tab != .today || special || said { stack.setCustomSpacing(2, after: v) }
+            if v.identifier?.rawValue == "title", tab != .today || special || said {
+                // Close to the line that belongs to it, and with some air over anything else.
+                let next = stack.arrangedSubviews.firstIndex(of: v).flatMap { stack.arrangedSubviews.dropFirst($0 + 1).first }
+                stack.setCustomSpacing(!special || next is NSTextField || next is BubbleButton ? 2 : 16, after: v)
+            }
             if v is TimeEntry { stack.setCustomSpacing(6, after: v) }
             if v === pip || v.identifier?.rawValue == "pip" { stack.setCustomSpacing(special ? 20 : 12, after: v) }
         }
@@ -240,27 +269,18 @@ final class Today: NSObject, NSTextFieldDelegate {
         // Same greeting all day, with a fresh one when Pip's day rolls over.
         let day = Calendar.current.ordinality(of: .day, in: .era, for: Daily.day(game.now(), .current)) ?? 0
         func pick(_ lines: [String]) -> String { lines[day % lines.count] }
-        let words: String
-        if game.onBreak {
-            words = pick(["I'm off to wiggle my toes. Where are my toes?", "Take your time. I'll be here.", "Snack break! I packed us a watermelon.", "I'll keep your chair warm."])
-        } else if left <= 0 {
-            if let town { words = pick(["I'll turn out the lights in \(town).", "Parade in \(town)! You lead.", "All of \(town) is waving!"]) }
-            else { words = ["I did a victory lap. Then I did twelve more.", "I'll tuck the town in.", "I booked a marching band. It's all ducks."][game.sessions.count % 3] }
-        } else if done > 0, let last = game.today.last {
-            if last.flag { words = pick(["See that little flag? That's yours.", "Your flag! I'm waving back!", "You did it! Can I do a lap?"]) }
-            else if left == 1 { words = "One more building and our street is full." }
-            else { words = ["I can see our house from here!", "A roof! I'm going up there to wave.", "The neighbors waved! I waved my whole body."][done % 3] }
-        } else if game.sessions.isEmpty {
-            words = "You pick the first thing. I'll find my hard hat."
-        } else if let town {
-            words = pick(["It's good to be back in \(town).", "Wake up, \(town)! We're here!", "First stop, \(town)!"])
-        } else {
-            let hour = Calendar.current.component(.hour, from: game.now())
-            switch hour {
-            case 0..<4: words = "Still up? I'll keep you company."
-            case 4..<12: words = pick(["I beat the sun to work! It was very close.", "I saved you the sunny chair.", "I'm up! I'm round! I'm ready!", "Guess who missed you. ME."])
-            case 12..<17: words = pick(["I saved you a seat by the window.", "You're here! I'm doing my little wiggle.", "I had a nap and dreamed we owned a bakery."])
-            default: words = pick(["I left the desk lamp on for you.", "I brought a blanket big enough for both of us.", "I asked the moon to stay up with us."])
+        let words: String, p = app.persona.script
+        func at(_ lines: [String]) -> String { Persona.fill(pick(lines), town ?? "") }
+        if game.onBreak || done > 0 && left > 0 { return nil } // the headline has said it
+        if left <= 0 { words = town != nil ? at(p.doneTown) : p.done[game.sessions.count % p.done.count] }
+        else if game.sessions.isEmpty { words = p.first }
+        else if town != nil { words = at(p.town) }
+        else {
+            switch Calendar.current.component(.hour, from: game.now()) {
+            case 0..<4: words = p.night
+            case 4..<12: words = pick(p.morning)
+            case 12..<17: words = pick(p.noon)
+            default: words = pick(p.evening)
             }
         }
         let line = text(words, 13, .medium, .secondaryLabelColor)
@@ -270,10 +290,10 @@ final class Today: NSObject, NSTextFieldDelegate {
     /// There is a small line under the headline.
     private var said = false
     private func todayPage() -> [NSView] {
-        let done = game.today.count, left = game.size.rawValue - done
+        let done = game.today.count, left = game.target - done
         // Your name is only for the first hello of a day and the moment it is done.
         let head = left <= 0 ? title("Done for today", for: justDone ? game.you : nil) : done == 0 ? title(game.greeting, for: game.hello == game.greeting ? nil : game.you) : title(left == 1 ? "One to go" : "\(left) to go")
-        let street = StreetView(game.today, plots: max(0, left), prize: left <= 0 ? game.prize : nil, width: Self.width, snowy: game.world?.white ?? (game.holiday == .christmas),
+        let street = StreetView(game.today, plots: max(0, left), prize: left <= 0 ? game.prize : nil, width: Self.width, snowy: game.world == nil ? game.holiday == .christmas : game.weather.snow,
                                 present: game.presentIn.map { done + $0 - 1 })
         street.onRemove = { [weak self] s in
             guard let self else { return }
@@ -283,10 +303,6 @@ final class Today: NSObject, NSTextFieldDelegate {
             changed()
         }
         self.street = street
-
-        let sizes = BubbleButton("\(game.size.title) day ▾", filled: false) { [weak self] in self?.pickSize() }
-        sizes.setAccessibilityLabel("Size of the day: \(game.size.title), \(game.size.rawValue) sessions")
-        self.sizes = sizes
 
         let minutes = game.onBreak ? Game.rest : app.model.lastDuration >= Game.shortest ? app.model.lastDuration : 1500
         let line = note.map { noteSeen = true; return text($0, 13, .medium, .secondaryLabelColor) } ?? deadlineLine() ?? deskNote(left: left, done: done)
@@ -319,27 +335,41 @@ final class Today: NSObject, NSTextFieldDelegate {
             entry = e
             parts.append(e)
         }
-        var low: [NSView] = [sizes]
+        var low: [NSView] = []
+        if state == "none", !game.onBreak, left > 0 {
+            let small = BubbleButton("Start small", filled: false) { [weak self] in self?.turnTo(.small) }
+            small.toolTip = "One tiny step, five minutes"
+            low.append(small)
+        }
+        if app.deadlines.coming.isEmpty, !dating, state == "none" { low.append(BubbleButton("Add a deadline", filled: false) { [weak self] in self?.app.sounds.play(.tap); self?.dating = true; self?.build() }) }
         if undo != nil { low = [text("Removed", 13, .medium, .secondaryLabelColor), BubbleButton("Undo", filled: false) { [weak self] in self?.putBack() }] }
         else if offersFocus {
-            low = [text("Should Pip bring you back when you drift?", 13, .medium, .secondaryLabelColor), BubbleButton("Yes", filled: false) { [weak self] in self?.keep(true) },
+            low = [text("Want Pip to bring you back when you get distracted?", 13, .medium, .secondaryLabelColor), BubbleButton("Yes", filled: false) { [weak self] in self?.keep(true) },
                    BubbleButton("No", filled: false) { [weak self] in self?.keep(false) }]
+        } else if !app.personaAsked, !resting, state == "none", !game.sessions.isEmpty {
+            // Someone who had Pip before he could talk in more than one way hears about it, once.
+            low = [text("You can now pick how Pip talks.", 13, .medium, .secondaryLabelColor), BubbleButton("Try it", filled: false) { [weak self] in self?.app.personaAsked = true; self?.app.chooseVoice() },
+                   BubbleButton("Not now", filled: false) { [weak self] in self?.app.personaAsked = true; self?.app.sounds.play(.tap); self?.build() }]
         } else if resting, app.paper.offers, mayAsk, game.sessions.count > game.today.count {
             app.paper.offerSeen()
-            low = [text("Want the paper on your break?", 13, .medium, .secondaryLabelColor), BubbleButton("Pick topics", filled: false) { [weak self] in self?.turnTo(.topics) },
+            low = [text("Want news on your breaks?", 13, .medium, .secondaryLabelColor), BubbleButton("Pick topics", filled: false) { [weak self] in self?.turnTo(.topics) },
                    BubbleButton("No thanks", filled: false) { [weak self] in self?.app.paper.answer(); self?.app.sounds.play(.tap); self?.build() }]
         }
-        // One quiet word on what is near. A day that is done asks for nothing more.
-        else if left > 0, !game.onBreak, let soon = game.soon(now: state != "none" && !app.planning && !app.resting) { low.append(text(soon, 12, .medium, .secondaryLabelColor)) }
+        else if resting { low.append(BubbleButton("Things to do", filled: false) { [weak self] in self?.turnTo(.room) }) }
         let bottom = NSStackView(views: low)
         bottom.spacing = 10
-        return parts + [labels(), street, bottom]
+        return parts + [labels(), street, workBar(Self.width)] + (low.isEmpty ? [] : [bottom])
     }
 
     // MARK: The paper
 
-    private enum Reading { case no, paper, topics }
-    private var reading = Reading.no
+    private enum Reading: Equatable { case no, paper, topics, story(Headline), room, doing, coming, small }
+    private var reading = Reading.no { didSet { if reading == .no { fromRoom = false } else if reading == .room { fromRoom = true } } }
+    /// The paper was picked in the break room, so that is where Done goes.
+    private var fromRoom = false
+    /// And the topics from the paper.
+    private var fromPaper = false
+    private var done: Reading { fromRoom && !working ? .room : .no }
     /// A session is on, running or not. No paper then, whatever is picked.
     private var working: Bool { state != "none" && !app.resting }
     private var resting: Bool { state != "none" && app.resting }
@@ -347,39 +377,111 @@ final class Today: NSObject, NSTextFieldDelegate {
     var paperLies: Bool { !app.paper.topics.isEmpty && (resting || state == "none" && !game.today.isEmpty) }
     func read() { app.paper.fetch(); turnTo(.paper) }
     private func turnTo(_ r: Reading) {
-        let back = r == .no
-        reading = r
+        let back = r == .no || r == .room || r == .paper && reading == .topics
+        if r != .topics { fromPaper = false }
+        reading = r; booklet = nil
         app.sounds.play(.tap)
         build(from: back ? -1 : 1)
     }
-    /// The headlines are in.
-    func paperCame() { if reading == .paper { refresh() } }
+    /// The headlines are in, for the page or for the town.
+    func paperCame() {
+        if reading == .paper || told != nil { if booklet?.came() != false { refresh() } } else if tab == .town, !special, !working, town?.visitors.news != game.visitors.news { refresh() }
+    }
 
-    private func paperPage() -> [NSView] {
-        let p = app.paper, now = p.now(), none = p.page.isEmpty
-        let head = title(p.loading ? "On its way" : none ? "No paper today" : "The paper")
-        if p.loading || none { head.identifier = nil } // nothing right under it
-        var parts: [NSView] = [head]
-        if !p.loading, !none {
-            let rows = NSStackView(views: p.page.map { h in HeadlineRow(h, now: now) { [app] in app.sounds.play(.tap); app.openPage(h.link) } })
-            rows.orientation = .vertical
-            rows.spacing = 2
-            parts += [text(now.formatted(.dateTime.weekday(.wide).month(.wide).day()), 13, .medium, .secondaryLabelColor), rows, text("Enjoy the rest of your break.", 13, .medium, .secondaryLabelColor)]
+    /// The story on the page, and the ones to go through from there.
+    private var told: Headline? { if case .story(let h) = reading { h } else { nil } }
+    private var pile: [Headline] = []
+    /// Tells one story without leaving here.
+    func tell(_ h: Headline, of all: [Headline]) { pile = all; turnTo(.story(h)) }
+    /// The paper that is open. It stays the same one until another page comes.
+    private var booklet: Booklet?
+    private func storyPage(_ h: Headline) -> [NSView] { booklet(pile, from: h) }
+    private func paperPage() -> [NSView] { booklet(nil, from: nil) }
+    private func booklet(_ all: [Headline]?, from h: Headline?) -> [NSView] {
+        let b = booklet ?? Booklet(app.paper, all, start: h,
+                                   .init(done: { [weak self] in guard let self else { return }; turnTo(done) }, tap: { [app] in app.sounds.play(.tap) }, open: { [app] in app.openPage($0) },
+                                         topics: all == nil ? { [weak self] in self?.fromPaper = true; self?.turnTo(.topics) } : nil))
+        booklet = b
+        b.fit(high - 78) // as high as the day, so the window stays as it is
+        return [b]
+    }
+
+    // MARK: The break room
+
+    /// A break begins: what there is to do comes up by itself, and takes nothing over.
+    func rest() {
+        guard card == nil, game.got.isEmpty, game.cast == nil, game.raised == nil else { return }
+        if window?.isVisible != true { show(takeFocus: false) }
+        guard card == nil, !special || fromRoom else { return }
+        reading = .room
+        build()
+    }
+    func enter(_ p: Pastime) {
+        if p == .news { return app.paper.topics.isEmpty ? turnTo(.topics) : read() }
+        _ = app.room.enter(p)
+        turnTo(.doing)
+    }
+    private var restLeft: String { state == "none" ? app.persona.script.over : left }
+    /// Under everything on a break: how long there still is, and the way back to work.
+    private func wayBack(_ more: BubbleButton?) -> [NSView] {
+        let line = text(restLeft, 14, .semibold, .secondaryLabelColor)
+        if state != "none" { timeLine = line }
+        let go = BubbleButton(state == "none" ? "Start \(Int((app.usualTime / 60).rounded())) min" : "Back to work", filled: state == "none") { [weak self] in
+            guard let self else { return }
+            starting = true; window?.close(); starting = false
+            app.backToIt()
         }
-        let done = NSStackView(views: [BubbleButton("Done") { [weak self] in self?.turnTo(.no) }, BubbleButton("Topics", filled: false) { [weak self] in self?.turnTo(.topics) }])
-        done.orientation = .vertical
-        done.spacing = 8
-        return parts + [done]
+        let row = NSStackView(views: [more, go].compactMap { $0 })
+        row.spacing = 10
+        return [line, row]
+    }
+    private func roomPage() -> [NSView] {
+        app.room.leave()
+        let rows = NSStackView(views: [Pastime.away, Pastime.games].map { ps in
+            let r = NSStackView(views: ps.map { p in PastimeTile(p) { [weak self] in self?.enter(p) } })
+            r.spacing = 4
+            return r
+        })
+        rows.orientation = .vertical; rows.spacing = 10
+        let over = state == "none", p = friend(over ? .happy : .rest, 104)
+        let lines = app.persona.script, words = lines.rest[game.sessions.count % lines.rest.count]
+        let head = title(over ? lines.over : "Break time"), small = text(words, 13, .medium, .secondaryLabelColor)
+        guard !over else { return [p, head] + wayBack(nil).dropFirst() }
+        return [p, head, small, rows] + wayBack(BubbleButton("My day", filled: false) { [weak self] in self?.turnTo(.no) })
+    }
+    private func doingPage() -> [NSView] {
+        guard let open = app.room.open, app.room.view != nil else { return roomPage() }
+        return [app.room.enter(open)] + wayBack(state == "none" ? nil : BubbleButton("Something else", filled: false) { [weak self] in self?.turnTo(.room) })
     }
 
     private func topicsPage() -> [NSView] {
-        let tiles = Topic.allCases.map { t in TopicTile(t, on: app.paper.topics.contains(t)) { [weak self] in self?.app.paper.toggle(t); self?.app.sounds.play(.tap); self?.build() } }
-        let grid = NSStackView(views: [tiles[0..<3], tiles[3..<6]].map { let row = NSStackView(views: Array($0)); row.spacing = 12; return row })
-        grid.orientation = .vertical; grid.spacing = 12
-        let honest = NSTextField(wrappingLabelWithString: "Headlines are the only thing Pip goes online for. The news sites see a visit from your Mac, like any other, and nothing else about you.")
-        honest.font = .systemFont(ofSize: 12); honest.textColor = .secondaryLabelColor; honest.isSelectable = false; honest.alignment = .center
-        honest.preferredMaxLayoutWidth = 320
-        return [title("Headlines on breaks"), text("Up to five stories, with time left for you.", 13, .medium, .secondaryLabelColor), grid, honest, BubbleButton("Done") { [weak self] in self?.turnTo(.no) }]
+        [TopicsList({ [app] in app.paper.topics }, high: high - 78, toggle: { [app] t in app.paper.toggle(t); app.sounds.play(.tap) }) { [weak self] in
+            guard let self else { return }
+            if fromPaper, !app.paper.topics.isEmpty { read() } else { turnTo(done) }
+        }]
+    }
+
+    // MARK: Small starts
+
+    private weak var step: NSTextField?
+    private func smallPage() -> [NSView] {
+        let well = WellField(320, high: 44, font: roundedFont(17, .semibold)), f = well.field
+        f.placeholderString = "Open the doc"; f.alignment = .center; f.delegate = self; f.identifier = .init("step"); f.setAccessibilityLabel("The first step")
+        step = f
+        let ideas = NSStackView(views: Roll.ideas(game.label.name).map { s in Pill(s) { [weak self] in guard let self else { return }; app.sounds.play(.tap); step?.stringValue = s; typedStep = s } })
+        ideas.spacing = 8
+        f.stringValue = typedStep
+        func go(_ m: Int, _ main: Bool) -> BubbleButton { BubbleButton(main ? "Start \(m) min" : "\(m) min", filled: main) { [weak self] in self?.goSmall(m) } }
+        let row = NSStackView(views: [go(3, false), go(5, true), go(10, false)]); row.spacing = 10
+        type(in: f)
+        return [friend(.happy, 92), title(app.persona.script.tiny), well, ideas, row,
+                BubbleButton("Never mind", filled: false) { [weak self] in self?.turnTo(.no) }]
+    }
+    private var typedStep = ""
+    func goSmall(_ minutes: Int) {
+        let s = step?.stringValue ?? ""
+        typedStep = ""; reading = .no; starting = true; window?.close(); starting = false
+        app.startSmall(s, minutes: minutes)
     }
 
     // MARK: What it is all for
@@ -403,6 +505,8 @@ final class Today: NSObject, NSTextFieldDelegate {
         guard let d = app.deadlines.next(for: game.label.name) else { return nil }
         let b = BubbleButton(app.deadlines.line(d) + " ▾", filled: false) { [weak self] in
             guard let self, let b = due else { return }
+            // With more than one they have a page, where it says what to start with.
+            if app.deadlines.coming.count > 1 { return lookAhead() }
             deadlineMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: b.isFlipped ? b.bounds.height : 0), in: b)
         }
         b.setAccessibilityLabel(app.deadlines.line(d))
@@ -410,6 +514,36 @@ final class Today: NSObject, NSTextFieldDelegate {
         return b
     }
     private weak var due: NSView?
+    /// Everything with a date, and the one to start with.
+    func lookAhead() { turnTo(.coming) }
+    private func comingPage() -> [NSView] {
+        let all = app.deadlines, coming = all.coming
+        guard !coming.isEmpty else { return [title("Nothing coming up"), dateWell(), BubbleButton("Done") { [weak self] in self?.turnTo(.no) }] }
+        let first = app.suggested ?? coming[0], more = coming.count > 1
+        let rows = coming.prefix(7).map { d in DateRow(d, about: app.about(d), near: all.days(d) <= 7) { [weak self] in self?.dateMenu(d).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) } }
+        let list = NSStackView(views: rows); list.orientation = .vertical; list.spacing = 8
+        let why = text("Start with \(first.title)", 13, .medium, .secondaryLabelColor)
+        why.lineBreakMode = .byTruncatingTail; why.widthAnchor.constraint(lessThanOrEqualToConstant: 380).isActive = true
+        let go = BubbleButton(state == "none" ? "Start \(Int((app.usualTime / 60).rounded())) min" : "Work on it now") { [weak self] in self?.app.study(first); self?.window?.close() }
+        go.setAccessibilityLabel("Start on " + first.title)
+        let low = NSStackView(views: [go, BubbleButton("Done", filled: false) { [weak self] in self?.turnTo(.no) }]); low.spacing = 10
+        return [title(all.headline)] + (more ? [why] : []) + [list, dateWell(), low]
+    }
+    private func dateWell() -> NSView {
+        let well = WellField(HeadlineRow.width, high: 32, font: .systemFont(ofSize: 13)), f = well.field
+        f.placeholderString = dateless.isEmpty ? "Add another, like Econ final May 6" : dateHint
+        f.delegate = self; f.identifier = .init("deadline"); f.setAccessibilityLabel("Add something with a date")
+        return well
+    }
+    func dateMenu(_ d: Deadlines.Deadline) -> NSMenu {
+        let m = NSMenu(), all = app.deadlines
+        for n in presetMinutes.prefix(3) { m.addItem(ActionItem("Work On It for \(n) Min") { [weak self] in self?.app.study(d, minutes: Double(n)); self?.window?.close() }) }
+        m.addItem(.separator())
+        m.addItem(ActionItem("Remove") { [weak self] in self?.app.sounds.play(.tap); all.remove(d); self?.build() })
+        m.addItem(.separator())
+        for i in calendarItems { m.addItem(i) }
+        return m
+    }
     var deadlineMenu: NSMenu {
         let m = NSMenu(), all = app.deadlines
         for d in all.coming {
@@ -423,6 +557,7 @@ final class Today: NSObject, NSTextFieldDelegate {
             i.submenu = sub
             m.addItem(i)
         }
+        if !all.coming.isEmpty { m.addItem(.separator()); m.addItem(ActionItem("See What's Coming") { [weak self] in self?.lookAhead() }) }
         m.addItem(.separator())
         m.addItem(ActionItem("Add another…") { [weak self] in self?.app.sounds.play(.tap); self?.dating = true; self?.build() })
         for i in calendarItems { m.addItem(i) }
@@ -455,7 +590,9 @@ final class Today: NSObject, NSTextFieldDelegate {
 
     private func townPage() -> [NSView] {
         // Under the island, only what the week was like.
-        let low = NSStackView(views: [week()])
+        if let visiting { return visitPage(visiting) }
+        let then = Self.next(game)
+        let low = NSStackView(views: [workBar(Self.width - 24)] + (then.isEmpty ? [] : [text(then, 12, .medium, .secondaryLabelColor)]) + [week()] + (game.shelf.isEmpty ? [] : [shelfRow()]))
         low.orientation = .vertical
         low.spacing = 14
         let things = game.town, size = NSSize(width: Self.width + 60 - 24, height: max(330, high - 48 - 20 - low.fittingSize.height - 24))
@@ -470,13 +607,18 @@ final class Today: NSObject, NSTextFieldDelegate {
             return (goal ?? s.label, (goal == nil ? "" : s.label + ", ") + "\(max(1, Int((s.seconds / 60).rounded()))) min, " + s.at.formatted(.dateTime.month().day()))
         }
         v.onTap = { [weak self] in self?.app.sounds.play($0) }
+        v.open = { [weak self] link in
+            guard let self else { return }
+            let all = app.paper.stories.compactMap(\.headline)
+            if let h = all.first(where: { $0.link == link }) { if !working { tell(h, of: all) } } else { app.openPage(link) }
+        }
         if new > 0, TownScene.moves { app.sounds.play(.land, after: 0.62) }
         town = v
         moveOn()
-        let n = game.sessions.count
-        let words = n == 0 ? things.isEmpty ? "Your first session builds the first home" : "Your first session builds the next one" : "\(n) built in " + Postcard.hours(game.sessions.reduce(0) { $0 + $1.seconds })
+        let here = game.sessions(at: game.stops.count - 1), n = here.count, place = game.progress.place.title
+        let words = n == 0 ? things.isEmpty ? "Your first session builds the first home" : "Your first session builds the next one" : "\(n) built in " + Postcard.hours(here.reduce(0) { $0 + $1.seconds })
         // With a name of its own, how big it is becomes a small word.
-        let ink = v.ink, big = game.townSize, line = text(game.townNamed == nil || n == 0 ? words : "\(big.prefix(1).uppercased() + big.dropFirst()), " + words, 12, .semibold, ink.withAlphaComponent(0.8))
+        let ink = v.ink, big = game.townSize, line = text(place + ", " + (game.townNamed == nil || n == 0 ? words.prefix(1).lowercased() + words.dropFirst() : big + ", " + words), 12, .semibold, ink.withAlphaComponent(0.8))
         let name = naming ? townField(ink) : SignButton(game.townName, ink: ink, width: 324) { [weak self] in self?.openTownMenu() }
         townSign = name
         let lines = [name, inset(line)]
@@ -505,7 +647,12 @@ final class Today: NSObject, NSTextFieldDelegate {
         let m = NSMenu()
         m.autoenablesItems = false
         m.addItem(ActionItem(game.townNamed == nil ? "Name Your Town…" : "Rename Town…") { [weak self] in self?.app.sounds.play(.tap); self?.edit(.naming) })
-        m.addItem(TownMenu.world(app))
+        if game.stops.count > 1 {
+            let back = NSMenuItem(title: "Look Back At", action: nil, keyEquivalent: ""), sub = NSMenu()
+            for (i, p) in game.stops.enumerated().dropLast() { sub.addItem(ActionItem(p.place.title) { [weak self] in self?.visit(i) }) }
+            back.submenu = sub; m.addItem(back)
+        }
+        m.addItem(ActionItem("Your Companies…") { [weak self] in self?.app.sounds.play(.tap); self?.seek() })
         if let book = TownMenu.guestBook(app) { m.addItem(book) } // nil until a guest was met
         m.addItem(.separator())
         let card = game.postcardNow, send = ActionItem("Save a Postcard…") { [weak self] in self?.app.sounds.play(.tap); self?.card = card; self?.build(from: 1) }
@@ -579,6 +726,181 @@ final class Today: NSObject, NSTextFieldDelegate {
                 BubbleButton("Love it") { [weak self] in self?.game.got = []; self?.app.sounds.play(.day); self?.tab = .today; self?.build(from: 1) }]
     }
 
+    // MARK: Where you want to work
+
+    private(set) var seeking = false
+    private weak var guesses: NSStackView?, firmField: NSTextField?
+    /// All of your companies. The ones in the city the town is in have an office there.
+    func seek() { seeking = true; shelving = false; reading = .no; unwrapping = false; build(from: 1) }
+    private func firmsPage() -> [NSView] {
+        let all = game.firms, well = WellField(HeadlineRow.width, high: 34, font: .systemFont(ofSize: 14)), f = well.field
+        f.placeholderString = all.isEmpty ? "Add a company, like Evercore or OpenAI" : "Add another"
+        f.delegate = self; f.identifier = .init("firm"); f.setAccessibilityLabel("Add a company")
+        firmField = f
+        let row = NSStackView(); row.spacing = 6
+        row.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        guesses = row
+        guess("")
+        let add = NSStackView(views: [well, row]); add.orientation = .vertical; add.spacing = 6
+        var parts: [NSView] = [title("Your companies"), all.isEmpty ? text("Each one gets an office in its city.", 13, .medium, .secondaryLabelColor) : nil, add].compactMap { $0 }
+        if !all.isEmpty {
+            let rows = all.sorted { ($0.stage.rawValue, $1.name) > ($1.stage.rawValue, $0.name) }.map { f in
+                FirmRow(f, about: app.about(f, step: false)) { [weak self] in self?.firmMenu(f).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
+            }
+            let list = NSStackView(views: rows); list.orientation = .vertical; list.spacing = 8
+            let most: CGFloat = 6 * 64 - 8
+            if list.fittingSize.height <= most { parts.append(list) } else {
+                let s = NSScrollView(), floor = Upright(frame: NSRect(origin: .zero, size: list.fittingSize))
+                list.translatesAutoresizingMaskIntoConstraints = true; list.frame = floor.bounds; floor.addSubview(list)
+                s.drawsBackground = false; s.hasVerticalScroller = true; s.autohidesScrollers = true; s.scrollerStyle = .overlay; s.documentView = floor
+                s.widthAnchor.constraint(equalToConstant: HeadlineRow.width).isActive = true; s.heightAnchor.constraint(equalToConstant: most + 28).isActive = true
+                parts.append(s)
+            }
+        }
+        type(in: f)
+        return parts + [BubbleButton("Done") { [weak self] in guard let self else { return }; app.sounds.play(.tap); seeking = false; build(from: -1) }]
+    }
+    private final class Upright: NSView { override var isFlipped: Bool { true } }
+    /// Names that fit, to be picked with a click.
+    private func guess(_ typed: String) {
+        guard let guesses else { return }
+        guesses.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let have = Set(game.firms.map(\.name))
+        for k in Firm.matching(typed, limit: 6).filter({ !have.contains($0.name) }).prefix(3) { guesses.addArrangedSubview(BubbleButton(k.name, filled: false) { [weak self] in self?.add(firm: k.name) }) }
+    }
+    func add(firm typed: String) {
+        firmField?.stringValue = ""
+        app.sounds.play(game.addFirm(typed) == nil ? .reject : .land)
+        build()
+    }
+    func firmMenu(_ f: Firm) -> NSMenu {
+        let m = NSMenu()
+        func change(_ how: @escaping (inout Firm) -> Void) -> () -> Void { { [weak self] in guard let self else { return }; let up = game.firms.first { $0.name == f.name }; game.change(f, how); app.sounds.play((game.firms.first { $0.name == f.name }?.stage.rawValue ?? 0) > (up?.stage.rawValue ?? 0) ? .day : .tap); build() } }
+        for s in Firm.Stage.allCases { m.addItem(ActionItem(Firm.title(s, at: f.name), on: s == f.stage, change { $0.stage = s })) }
+        m.addItem(.separator())
+        let city = NSMenuItem(title: "City", action: nil, keyEquivalent: ""), sub = NSMenu(), own = Firm.named(f.name)?.cities ?? []
+        for c in own + [""] + Firm.cities.filter({ !own.contains($0) }) {
+            if c.isEmpty { if !own.isEmpty { sub.addItem(.separator()) } } else { sub.addItem(ActionItem(c, on: c == f.city, change { $0.city = c })) }
+        }
+        city.submenu = sub; m.addItem(city)
+        m.addItem(ActionItem("Add a Date…") { [weak self] in
+            guard let self else { return }
+            app.sounds.play(.tap)
+            seeking = false; tab = .today; dating = true
+            dateless = f.name + (f.stage.rawValue < Firm.Stage.interview.rawValue ? " interview" : f.stage == .offer ? " answer" : " " + f.step.lowercased())
+            build(from: -1)
+        })
+        m.addItem(.separator())
+        m.addItem(ActionItem("Remove") { [weak self] in
+            guard let self else { return }
+            game.firms.removeAll { $0.name == f.name }; app.sounds.play(.tap); build()
+        })
+        return m
+    }
+
+    // MARK: The trip
+
+    private func workBar(_ width: CGFloat) -> NSView {
+        let p = game.progress
+        return WorkBar(p, width: width) { [weak self] in
+            guard let self else { return }
+            if p.done { choose() } else if tab != .town { open(.town) } else { app.sounds.play(.tap) }
+        }
+    }
+    /// Where you could go after this.
+    private static func next(_ g: Game) -> String {
+        let a = g.ahead.map(\.title)
+        return a.count < 2 || g.progress.done ? "" : "Next up, \(a[0]) or \(a[1])"
+    }
+    private var raisedSeen: Work?
+    /// Shown once, right after the session that finished it.
+    private func raisedPage(_ w: Work) -> [NSView] {
+        raisedSeen = w
+        let p = game.progress, v = PictureView(TownArt.cut(w.art[0]), NSSize(width: 300, height: 200)), far = p.next.map { "Next, the \($0.name.lowercased()). \($0.takes) \($0.takes == 1 ? "session" : "sessions")." } ?? "That was the last of \(p.place.title)."
+        v.setAccessibilityLabel(w.name)
+        let done = BubbleButton(p.done ? "Where to next?" : "See it") { [weak self] in
+            guard let self else { return }
+            game.raised = nil
+            if p.done { choose() } else { tab = .today; open(.town) }
+        }
+        return [v, title(w.name + (w.name.hasSuffix("s") ? " are up" : " is up")), text(far, 13, .medium, .secondaryLabelColor), done]
+    }
+    /// Which of the two places comes next.
+    private(set) var choosing = false
+    func choose() { guard game.progress.done else { return }; choosing = true; shelving = false; seeking = false; reading = .no; unwrapping = false; app.sounds.play(.tap); build(from: 1) }
+    private func choicePage() -> [NSView] {
+        let row = NSStackView(views: game.ahead.map { w in PlaceTile(w.landmark, w.title, says: w.title, on: false, NSSize(width: 180, height: 190)) { [weak self] in self?.app.travel(to: w) } })
+        row.spacing = 12
+        return [friend(.cheer, 92), title("Where to next?"), text("\(game.progress.place.title) stays just as you built it.", 13, .medium, .secondaryLabelColor), row,
+                BubbleButton("Not yet", filled: false) { [weak self] in guard let self else { return }; choosing = false; app.sounds.play(.tap); build(from: -1) }]
+    }
+    /// The new island.
+    func arrived() { choosing = false; game.raised = nil; tab = .town; build(from: 1) }
+
+    /// A place from before, as you left it.
+    private var visiting: Int?
+    private func visit(_ stop: Int) { visiting = stop; app.sounds.play(.tap); build(from: -1) }
+    private func visitPage(_ stop: Int) -> [NSView] {
+        let mine = game.sessions(at: stop), sky = game.weather(at: stop)
+        let v = TownScene(game.town(of: game.sessions[...], at: stop), best: game.best, size: NSSize(width: Self.width + 36, height: max(330, high - 140)), weather: sky, sign: 58, pip: nil, rising: nil)
+        v.words = { s in (s.label, "\(max(1, Int((s.seconds / 60).rounded()))) min, " + s.at.formatted(.dateTime.month().day())) }
+        v.onTap = { [weak self] in self?.app.sounds.play($0) }
+        let sign = NSStackView(views: [text(sky.world?.title ?? "", 20, .bold, v.ink), text("\(mine.count) built in " + Postcard.hours(mine.reduce(0) { $0 + $1.seconds }), 12, .semibold, v.ink.withAlphaComponent(0.8))])
+        sign.orientation = .vertical; sign.alignment = .leading; sign.spacing = 0; sign.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(sign)
+        NSLayoutConstraint.activate([sign.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 20), sign.topAnchor.constraint(equalTo: v.topAnchor, constant: 14)])
+        return [v, BubbleButton("Back to " + (game.world?.title ?? "town")) { [weak self] in guard let self else { return }; visiting = nil; app.sounds.play(.tap); build(from: 1) }]
+    }
+
+    // MARK: The shelf
+
+    private var shelving = false
+    private var castSeen: Model?
+    /// Shown once, right after the hour that brought it.
+    private func castPage(_ m: Model) -> [NSView] {
+        castSeen = m
+        let v = ModelView(m, side: 210, says: m.title) { [app] in app.sounds.play(.tap) }
+        v.widthAnchor.constraint(equalToConstant: 210).isActive = true; v.heightAnchor.constraint(equalToConstant: 210).isActive = true
+        if window?.isVisible == true { v.arrive() }
+        let t = title(m.title + "!")
+        for size in stride(from: CGFloat(26), through: 18, by: -1) where t.intrinsicContentSize.width > Self.width { t.font = roundedFont(size, .bold) }
+        return [v, t, text((m.cast == .porcelain ? "Your first hour " : "\(m.cast.rawValue) hours ") + game.place(m.icon), 13, .medium, .secondaryLabelColor),
+                BubbleButton("Put it on the shelf") { [weak self] in self?.game.cast = nil; self?.app.sounds.play(.day); self?.shelve() }]
+    }
+    /// All of them, and what got finished.
+    func shelve() { shelving = true; reading = .no; unwrapping = false; build(from: 1) }
+    private func shelfPage() -> [NSView] {
+        let all = game.shelf, columns = all.count <= 3 ? 3 : all.count <= 12 ? 4 : all.count <= 20 ? 5 : 7, side: CGFloat = all.count <= 3 ? 112 : all.count <= 12 ? 78 : all.count <= 20 ? 62 : 46
+        let line = text(" ", 13, .medium, .secondaryLabelColor)
+        let boards = ModelShelf(all, width: Self.width, side: side, columns: columns, words: { [game] in "\($0.title), \(game.hours(at: $0.icon)) \(game.place($0.icon))" }) { [weak self, weak line] m in
+            guard let self else { return }
+            app.sounds.play(.tap)
+            line?.stringValue = "\(m.title), \(game.hours(at: m.icon)) \(game.place(m.icon))"
+        }
+        var parts: [NSView] = [title("The shelf"), line, boards]
+        let done = app.aims.records.filter(\.done)
+        if !done.isEmpty {
+            let rows = done.suffix(all.count <= 8 ? 5 : 3).reversed().map { r -> NSView in
+                let i = NSImageView(image: Icon.menu("flag")), what = text(r.text, 13, .medium), when = text(r.at.formatted(.dateTime.month().day()), 12, .regular, .secondaryLabelColor)
+                i.widthAnchor.constraint(equalToConstant: 20).isActive = true
+                what.lineBreakMode = .byTruncatingTail; what.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                let row = NSStackView(views: [i, what, NSView(), when]); row.widthAnchor.constraint(equalToConstant: Self.width - 24).isActive = true
+                return row
+            }
+            let list = NSStackView(views: [text(done.count == 1 ? "One thing finished" : "\(done.count) things finished", 15, .semibold)] + rows)
+            list.orientation = .vertical; list.alignment = .leading; list.spacing = 7
+            parts.append(list)
+        }
+        return parts + [BubbleButton("Done") { [weak self] in guard let self else { return }; app.sounds.play(.tap); shelving = false; build(from: -1) }]
+    }
+    /// Under the town, once there is something on it.
+    private func shelfRow() -> NSView {
+        let all = Array(game.shelf.suffix(7)), side: CGFloat = 38
+        let boards = ModelShelf(all, width: Self.width - 24, side: side, columns: max(7, all.count), words: { $0.title }) { [weak self] _ in self?.app.sounds.play(.tap); self?.shelve() }
+        boards.setAccessibilityLabel("The shelf")
+        return boards
+    }
+
     /// A row of icons with names underneath. The one in use is underlined.
     private func labels() -> NSView {
         var tabs: [NSView] = game.labels.map { l in
@@ -616,11 +938,21 @@ final class Today: NSObject, NSTextFieldDelegate {
             pick.setFrameOrigin(NSPoint(x: 0, y: 1)); f.setFrameOrigin(NSPoint(x: pick.frame.width + 6, y: 3))
             both.addSubview(pick); both.addSubview(f)
             tabs.append(both)
-        } else if game.labels.count < 8 {
-            tabs.append(LabelTab("Add", icon: nil, on: false) { [weak self] in self?.app.sounds.play(.tap); self?.edit(.adding) })
+        } else if game.labels.count < Game.mostLabels {
+            var tell: () -> Void = {}
+            let add = LabelTab("Add", icon: nil, on: false) { tell() }
+            tell = { [weak self, weak add] in
+                guard let self, let add else { return }
+                app.sounds.play(.tap)
+                KindShelf.show(from: add, chosen: game.labels, pick: { [weak self] l in self?.add(l) }, other: { [weak self] in self?.app.sounds.play(.tap); self?.edit(.adding) })
+            }
+            tabs.append(add)
         }
         return FlowView(tabs, width: Self.width, line: LabelTab.height, gap: 3)
     }
+
+    /// One of the ready ones. It is on at once, and one you have already is only put on.
+    func add(_ l: Label) { game.addLabel(l.name, icon: l.icon); choose(game.label) }
 
     /// One small field at a time. The menus open them, and the tests.
     enum Edit { case adding, renaming(Label), naming }
@@ -761,32 +1093,13 @@ final class Today: NSObject, NSTextFieldDelegate {
         guard let window else { return }
         app.openSettings(over: window)
     }
-    private weak var sizes: NSView?
-    /// Light, medium or heavy, out of the way until you want to change it.
-    private func pickSize() {
-        guard let sizes else { return }
-        sizeMenu.popUp(positioning: sizeMenu.items.first { $0.state == .on }, at: NSPoint(x: 0, y: sizes.isFlipped ? 0 : sizes.bounds.height), in: sizes)
-    }
-    var sizeMenu: NSMenu {
-        let m = NSMenu()
-        for d in DaySize.allCases {
-            m.addItem(ActionItem("\(d.title), \(d.rawValue) sessions", on: d == game.size) { [weak self] in
-                self?.game.size = d
-                self?.app.sounds.play(.tap)
-                let had = self?.street?.count ?? 0
-                self?.changed()
-                self?.street?.arrive(after: had)
-            })
-        }
-        if app.deadlines.coming.isEmpty {
-            m.addItem(.separator())
-            m.addItem(ActionItem("Add a deadline…") { [weak self] in self?.app.sounds.play(.tap); self?.dating = true; self?.build() })
-        }
-        return m
-    }
     /// Esc leaves the small field, not the window.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
         guard command == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        if choosing { choosing = false; app.sounds.play(.tap); build(from: -1); return true }
+        if seeking { seeking = false; app.sounds.play(.tap); build(from: -1); return true }
+        if reading == .small { turnTo(.no); return true }
+        if reading == .coming { dateless = ""; turnTo(.no); return true }
         dating = false; adding = false; naming = false; renaming = nil; newIcon = nil
         app.sounds.play(.tap)
         changed()
@@ -794,13 +1107,25 @@ final class Today: NSObject, NSTextFieldDelegate {
     }
     /// The building goes along with the name, until one is picked.
     func controlTextDidChange(_ note: Notification) {
+        if let f = note.object as? NSTextField, f.identifier?.rawValue == "firm" { guess(f.stringValue); return }
         guard let f = note.object as? NSTextField, f.identifier?.rawValue == "label", newIcon == nil else { return }
         newPick?.show(game.building(for: f.stringValue))
     }
     func controlTextDidEndEditing(_ note: Notification) {
         guard let f = note.object as? NSTextField else { return }
+        if f.identifier?.rawValue == "step" {
+            if (note.userInfo?["NSTextMovement"] as? Int) == NSTextMovement.return.rawValue { DispatchQueue.main.async { [weak self] in self?.goSmall(5) } }
+            return
+        }
+        if f.identifier?.rawValue == "firm" {
+            // Only Return adds it. Clicking a name next to it must not add half a word.
+            guard (note.userInfo?["NSTextMovement"] as? Int) == NSTextMovement.return.rawValue, !f.stringValue.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+            let typed = f.stringValue
+            DispatchQueue.main.async { [weak self] in self?.add(firm: typed) }
+            return
+        }
         if f.identifier?.rawValue == "deadline" {
-            guard dating else { return }
+            guard dating || reading == .coming, !(reading == .coming && f.stringValue.isEmpty) else { return }
             let typed = f.stringValue.trimmingCharacters(in: .whitespaces), all = app.deadlines
             // The date alone is enough once the name is known.
             if let d = (dateless.isEmpty ? nil : all.read(dateless + " " + typed, label: game.label.name)) ?? all.read(typed, label: game.label.name) { all.add(d); app.sounds.play(.land) }

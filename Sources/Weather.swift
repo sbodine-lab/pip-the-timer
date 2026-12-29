@@ -14,12 +14,12 @@ struct Weather: Equatable {
     var air = Air.none
     /// How far the moon is through its month, 0 to 1. Full at a half.
     var moon = 0.5
+    /// What stands in the place so far, what is going up, and how much of that there is. Without it everything does.
+    var stands: Set<String>?, raising: Set<String> = [], risen = 0.0
     /// Somebody changed the bulbs.
     var pink = false
     /// Christmas the way it always was: snow, lights in the trees and the big one by the water.
     var festive: Bool { holiday == .christmas && (world == nil || world == .christmas) }
-    /// New Year's Eve and New Year's Day fall in Christmas, and get fireworks on top.
-    var newYear = false
     static let snowyDay = { var w = Weather(); w.light = .day; w.snow = true; return w }()
     /// The same without the snow.
     var clear: Weather { var w = self; w.snow = false; return w }
@@ -34,19 +34,21 @@ struct Weather: Equatable {
         let rise = 7 + winter, set = 19.2 - 2.2 * winter
         light = hour < rise - 0.6 || hour > set + 0.6 ? .night : hour < rise + 0.9 ? .dawn : hour > set - 0.9 ? .dusk : .day
         let month = calendar.component(.month, from: date), day = Int(calendar.startOfDay(for: date).timeIntervalSince1970 / 86400)
-        snow = world?.white ?? (holiday == .christmas || [12, 1, 2].contains(month))
+        snow = world?.white(in: month) ?? (holiday == .christmas || [12, 1, 2].contains(month))
         leaf = [4, 5].contains(month) ? "oak-p" : [10, 11].contains(month) ? "oak-f" : "oak"
         if let world {
             rain = holiday == nil && Self.wet(day, one: world.rain)
             bow = world == .puddles && !rain && Self.wet(day - 1, one: world.rain)
             air = rain ? .none : light == .night ? world.air.night : world.air.day
+            if World.spots.contains(world) {
+                if snow { rain = false }
+                if world != .losangeles, world != .sanfrancisco { air = rain ? .none : snow ? .snow : [4, 5].contains(month) ? .petals : [10, 11].contains(month) ? .leaves : [6, 7, 8].contains(month) && light == .night ? .fireflies : .none }
+            }
         } else {
             rain = !snow && holiday == nil && [3, 4, 5, 9, 10, 11].contains(month) && (day &* 7919 + 13) % 6 == 0
             air = rain ? .none : snow ? .snow : [4, 5].contains(month) ? .petals : [10, 11].contains(month) ? .leaves : [6, 7, 8].contains(month) && light == .night ? .fireflies : .none
         }
         let since = date.timeIntervalSince1970 - 947_182_440 // a new moon in January 2000
-        let md = calendar.dateComponents([.month, .day], from: date)
-        newYear = holiday == .christmas && (md.month == 12 && md.day == 31 || md.month == 1 && md.day == 1)
         moon = (since / 2_551_442.9).truncatingRemainder(dividingBy: 1)
         if moon < 0 { moon += 1 }
     }

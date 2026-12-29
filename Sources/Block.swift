@@ -1,7 +1,7 @@
 import AppKit
 
 /// Sites that do not open. Every tab showing one, in every window and profile, goes to a page with Pip and your own words on it.
-/// Nothing on the Mac is changed for this: no password, no system file. With the app closed or gone, nothing is blocked.
+/// Nothing on the Mac is changed for this: no password, no system file. With the app closed or gone, only what the lock holds stays shut (`Lock.swift`).
 /// The list and the words stay in the settings on this Mac.
 final class Blocker {
     static let usualWords = "You saved this time for something you care about. Let's go back together."
@@ -16,7 +16,10 @@ final class Blocker {
     /// Or only while a timer runs.
     var always: Bool { didSet { defaults.set(always, forKey: "block.always"); check() } }
     var working = false { didSet { if working != oldValue { check() } } }
-    var on: Bool { !sites.isEmpty && (always || working) }
+    var on: Bool { !active.isEmpty || lock()?.shut == true }
+    private var active: [String] { always || working ? sites : [] }
+    /// What the Mac itself keeps shut. Its tabs get Pip's page too, in place of an error.
+    lazy var lock: () -> Lock.State? = { [weak self] in self?.looks == true ? Lock.now() : nil }
 
     /// One was opened, in the tab in front.
     var onCaught: (String) -> Void = { _ in }
@@ -24,6 +27,13 @@ final class Blocker {
     /// Tests never look at the real browsers.
     var looks = true
     private var timer: Timer?, busy = false
+    /// The browser in front, and what goes through its tabs. Tests bring their own.
+    struct Front { let browser: Browser, id: String, pid: pid_t }
+    var front: () -> Front? = {
+        guard let a = NSWorkspace.shared.frontmostApplication, let b = Browser.of(a), let id = a.bundleIdentifier else { return nil }
+        return Front(browser: b, id: id, pid: a.processIdentifier)
+    }
+    var turnAway: (Front, (String) -> String?) -> (front: String?, denied: Bool) = { $0.browser.turnAway($0.pid, $1) }
     private let queue = DispatchQueue(label: "block", qos: .userInitiated)
 
     init(defaults: UserDefaults) {
@@ -51,7 +61,7 @@ final class Blocker {
     /// The site on the list that this address belongs to.
     func match(_ address: String) -> String? {
         guard let u = URLComponents(string: address), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), let h = u.host?.lowercased() else { return nil }
-        return Self.match(h, sites)
+        return Self.match(h, sites) ?? lock()?.site(h)
     }
     /// Under any of its names: x.com is twitter.com too.
     private static func match(_ host: String, _ sites: [String]) -> String? {
@@ -62,7 +72,7 @@ final class Blocker {
 
     /// Looks only while a browser is in front, and not at all with nothing to block.
     func check() {
-        let front = NSWorkspace.shared.frontmostApplication, watch = looks && on && Browser.of(front) != nil
+        let watch = looks && on && front() != nil
         if watch, timer == nil {
             let t = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in self?.sweep() }
             t.tolerance = 0.2
@@ -72,22 +82,24 @@ final class Blocker {
         if watch { sweep() }
     }
 
+    /// One look at a time. A browser can take seconds to answer, and until it has, this must not start over: it would never end.
     private func sweep() {
-        guard on, !busy, let front = NSWorkspace.shared.frontmostApplication, let browser = Browser.of(front), let id = front.bundleIdentifier else { return check() }
+        guard !busy else { return }
+        guard on, let now = front() else { timer?.invalidate(); timer = nil; return }
         busy = true
         _ = Self.picture // drawn here, on the main thread
-        let pid = front.processIdentifier, list = sites, words = words
+        let turnAway = turnAway, list = active, words = words, held = lock()
         queue.async { [weak self] in
             guard let self else { return }
-            let found = browser.turnAway(pid) { address in
+            let found = turnAway(now) { address in
                 // Asked with the list as it was, away from the main thread.
                 guard let u = URLComponents(string: address), let h = u.host?.lowercased(), ["http", "https"].contains(u.scheme?.lowercased() ?? ""),
-                      let site = Self.match(h, list) else { return nil }
+                      let site = Self.match(h, list) ?? held?.site(h) else { return nil }
                 return Self.page(site, words)?.absoluteString
             }
             DispatchQueue.main.async {
                 self.busy = false
-                self.onDenied(id, found.denied)
+                self.onDenied(now.id, found.denied)
                 if let a = found.front, let site = self.match(a) { self.onCaught(Focus.site(site).name) }
             }
         }
@@ -119,7 +131,7 @@ final class Blocker {
         img { width: 200px } h1 { font-size: 40px; margin: 12px 0 8px } p { font-size: 19px; line-height: 1.5; margin: 0; max-width: 30em; white-space: pre-line; text-wrap: balance; opacity: .75 }
         @media (prefers-reduced-motion: no-preference) { img { transform-origin: 50% 62%; animation: rock 1.5s ease-in-out } }
         @keyframes rock { 0%, 100% { transform: none } 12% { transform: translateX(16px) rotate(14deg) } 34% { transform: translateX(-10px) rotate(-8deg) } 56% { transform: translateX(5px) rotate(4deg) } 78% { transform: translateX(-2px) rotate(-2deg) } }
-        </style><img alt="Pip" src="data:image/png;base64,\(picture)"><h1>Not \(safe(name))</h1><p>\(safe(words))</p></html>
+        </style><img alt="Pip" src="data:image/png;base64,\(picture)"><h1>\(safe(Persona.fill(Persona.now.script.shut, name)))</h1><p>\(safe(words))</p></html>
         """
     }
     private static let picture: String = {

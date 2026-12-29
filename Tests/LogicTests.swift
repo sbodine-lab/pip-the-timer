@@ -36,19 +36,19 @@ func logic() {
     let g = Game(defaults: store, calendar: utc)
     g.setLabels([Label(name: "Recruiting", icon: "bank"), Label(name: "School", icon: "school"), Label(name: "Personal", icon: "home")])
     var clockNow = noon; g.now = { clockNow }
-    check(g.size, .light, "starts light"); check(g.finish(worked: 300) == nil, true, "too short to count")
+    check(g.target, 2, "starts light"); check(g.finish(worked: 300) == nil, true, "too short to count")
     g.label = g.labels[0]
     check(g.finish(worked: 1500)?.icon, "bank", "IB builds a bank"); check(g.goalMet, false, "one of two"); check(g.streak, 0, "no streak yet")
     clockNow += 13 * 3600 // 1 in the morning is still today
     _ = g.finish(worked: 600); check(g.today.count, 2, "late night counts"); check(g.goalMet, true, "goal met"); check(g.streak, 1, "streak")
-    clockNow += 12 * 3600; check(g.today.count, 0, "new day"); check(g.streak, 1, "yesterday still counts"); g.size = .medium
+    clockNow += 12 * 3600; check(g.today.count, 0, "new day"); check(g.streak, 1, "yesterday still counts"); g.plan(4)
     g.onBreak = true; check(g.finish(worked: 1500) == nil, true, "breaks build nothing"); g.onBreak = false
     for _ in 0..<4 { _ = g.finish(worked: 1500) }
     check(g.streak, 2, "two days"); check(g.week.map(\.mark).suffix(3), [.none, .met, .met], "week")
     g.remove(g.today.last!); check(g.goalMet, false, "removing one")
     let g2 = Game(defaults: store, calendar: utc); g2.now = { clockNow }
-    check(g2.sessions, g.sessions, "sessions are kept"); check(g2.size, .medium, "size is kept"); check(g2.label.name, "Recruiting", "label is kept")
-    clockNow += 3 * 86400; check(g.streak, 0, "a gap ends it"); check(g.size, .medium, "size carries over")
+    check(g2.sessions, g.sessions, "sessions are kept"); check(g2.target, 4, "the goal is kept"); check(g2.label.name, "Recruiting", "label is kept")
+    clockNow += 3 * 86400; check(g.streak, 0, "a gap ends it"); check(g.target, 2, "and the goal is a gentle one")
     g.addLabel("Case Club"); g.addLabel("Five"); g.addLabel("case club"); check(g.labels.count, 5, "own labels, no doubles")
     g.addLabel("Climbing", icon: "gym"); check(g.labels.last, Label(name: "Climbing", icon: "gym"), "with the building picked"); g.setIcon(g.labels.last!, "studio"); check(g.labels.last!.icon, "studio", "and a new one")
     check(Game(defaults: store, calendar: utc).labels.last!.icon, "studio", "kept"); g.removeLabel(g.labels.last!)
@@ -84,7 +84,7 @@ func logic() {
     for t in ["25", "45 min school", "45 min school homework", "10 min coffee break", "banana", "54min and 2sec", "twenty five minutes", "until noon", "an hour and a half", "+5", "ib", "25 for IB prep", "5 more minutes", "from 2pm to 4pm", "lunch break 30", "min 5 sec", "min 5 sex"] {
         check(splitAim(t, g)?.aim ?? "none", "none", "no goal in \(t)")
     }
-    aims(); deadlines(); weekly(); colors(); paper(); kinds(); personal(); buildings(); townYear(); savedAndDated()
+    aims(); deadlines(); weekly(); colors(); paper(); kinds(); personal(); buildings()
     for t in Theme.allCases { check(Theme.named(t.rawValue), t, "theme kept") }
     check(["glass", "paper", "subtle", "ocean", "starry", "sunset", "lilac", "candy", "nope", nil].map(Theme.named), [.original, .clay, .mono, .tide, .horizon, .horizon, .blossom, .blossom, .original, .original], "old themes find a new home")
     check(g.purpose(in: "ib")?.rest, "", "just a label"); check(g.purpose(in: "five minutes") == nil, true, "a label cannot hide a number"); check(g.purpose(in: "25") == nil, true, "no label")
@@ -149,7 +149,6 @@ func logic() {
     check(abs(away(worked: 120, end: 1000).worked - 120) < 1, true, "time away is not work"); check(abs(away(worked: 120, end: -1).worked - 120) < 1, true, "also when it ran out")
     let lost = away(worked: 2400, end: -30000); check(abs(lost.worked - 2400) < 1, true, "forty minutes are kept overnight"); check(abs(lost.endedAt!.timeIntervalSince1970 - (now - 30000)) < 2, true, "and when it ended"); lost.reset()
     backups()
-    rewards()
     motions()
     // Which places are which.
     check(Focus.host("https://m.youtube.com/watch?v=1"), "youtube.com", "a video"); check(Focus.host("https://www.docs.google.com/a"), "docs.google.com", "a document"); check(Focus.host("chrome://newtab/"), nil, "a blank tab")
@@ -170,13 +169,13 @@ func logic() {
     // Presents, the town, and a day off.
     let gd = UserDefaults(suiteName: "local.simpletimer.tests.game5")!; gd.removePersistentDomain(forName: "local.simpletimer.tests.game5")
     let g5 = Game(defaults: gd), midday = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
-    func on(_ ago: Int, _ n: Int) { g5.now = { midday.addingTimeInterval(Double(-ago) * 86400) }; g5.size = .light; for _ in 0..<n { _ = g5.finish(worked: 1500) } }
+    func on(_ ago: Int, _ n: Int) { g5.now = { midday.addingTimeInterval(Double(-ago) * 86400) }; g5.plan(2); for _ in 0..<n { _ = g5.finish(worked: 1500) } }
     on(12, 2); check(g5.town.count, 3, "two homes and a landmark")
     gd.removePersistentDomain(forName: "local.simpletimer.tests.game5"); let g6 = Game(defaults: gd)
-    func day(_ ago: Int) { g6.now = { midday.addingTimeInterval(Double(-ago) * 86400) }; g6.size = .light; for _ in 0..<2 { _ = g6.finish(worked: 1500) } }
+    func day(_ ago: Int) { g6.now = { midday.addingTimeInterval(Double(-ago) * 86400) }; g6.plan(2); for _ in 0..<2 { _ = g6.finish(worked: 1500) } }
     for a in [9, 8, 7, 5, 4, 3, 2, 1] { day(a) }; g6.now = { midday }; check(g6.streak, 8, "one day off is free")
     gd.removePersistentDomain(forName: "local.simpletimer.tests.game5"); let g7 = Game(defaults: gd)
-    for a in [6, 5, 3, 1] { g7.now = { midday.addingTimeInterval(Double(-a) * 86400) }; g7.size = .light; for _ in 0..<2 { _ = g7.finish(worked: 1500) } }; g7.now = { midday }; check(g7.streak, 2, "but not two in a week")
+    for a in [6, 5, 3, 1] { g7.now = { midday.addingTimeInterval(Double(-a) * 86400) }; g7.plan(2); for _ in 0..<2 { _ = g7.finish(worked: 1500) } }; g7.now = { midday }; check(g7.streak, 2, "but not two in a week")
     g7.plantFlag(on: g7.sessions.last!); check(Game(defaults: gd).sessions.last?.flag, true, "flags are remembered"); gd.removePersistentDomain(forName: "local.simpletimer.tests.game5")
 
     // Sounds: clicks are short and quieter than any alarm, nothing clips, everything ends in silence.
@@ -296,6 +295,11 @@ func backups() {
     check(b.restore(b.all[1]), true, "goes back"); g.load(); check(g.sessions.count, 3, "all three again")
     for i in 10..<30 { _ = b.keep("2026-02-\(i)") }; check(b.all.count, Backups.kept, "two weeks are enough"); check(b.all.first?.day, "2026-02-29", "the newest")
     let l = g.labels[0]; g.removeLabel(l); g.putBack(l, at: 0); check(g.labels[0], l, "a label comes back too")
+    // Starting over: all of it goes but what keeps sites shut, and the town can be brought back, also after a second reset with nothing in it.
+    d.set(true, forKey: "welcomed"); d.set("Bo", forKey: "you.name"); d.set(["a.com"], forKey: "block.sites"); d.set(true, forKey: "focus.on")
+    check(b.reset(), true, "starts over"); check(Set(d.persistentDomain(forName: suite)!.keys), ["block.sites", "focus.on"], "only the sites stay")
+    g.load(); check(g.sessions.count, 0, "an empty town"); check(b.all.count, Backups.kept + 1, "one more to go back to"); check(b.reset(), true, "and again"); check(b.all.last?.sessions, 3, "the town is still in the copy")
+    _ = b.keep("2026-03-01"); check(b.restore(b.all.last!), true, "brought back"); g.load(); check(g.sessions.count, 3, "all three")
     try? FileManager.default.removeItem(at: folder); d.removePersistentDomain(forName: suite)
 }
 
@@ -327,7 +331,7 @@ func weekly() {
         }
     }
     let weekly = Weekly.sets.flatMap(\.themes)
-    check(Set(Theme.originals + weekly).count, Theme.allCases.count, "every theme has its place"); check(Theme.originals.count + weekly.count, Theme.allCases.count, "and only one"); check(Theme.originals.first, .original, "Classic first"); check(Weekly.sets.allSatisfy { $0.themes.count == 2 }, true, "two by two")
+    check(Set(Theme.always + weekly + [.christmas]).count, Theme.allCases.count, "every theme has its place"); check(Theme.always.count + weekly.count + 1, Theme.allCases.count, "and only one"); check(Theme.originals.first, .original, "Classic first"); check(Weekly.sets.allSatisfy { $0.themes.count == 2 }, true, "two by two")
     let id = "local.simpletimer.tests.weekly", d = UserDefaults(suiteName: id)!; d.removePersistentDomain(forName: id); defer { d.removePersistentDomain(forName: id) }
     let w = Weekly(defaults: d), now = Date(), here = Weekly.now(now).themes, gone = weekly.first { !here.contains($0) }!
     w.finished(with: .original, at: now); w.finished(with: gone, at: now); check(w.kept, [], "only this week's can be earned")
@@ -357,5 +361,35 @@ func colors() {
         clear(l.accent, l.page.light, [.citrus, .melon, .blossom, .clay, .matcha].contains(t) ? 3.5 : 4.5, "\(t), the accent on its page")
         clear(l.word, l.accent, 3.5, "\(t), words on the accent")
     }
+    // Any two colors make a Game Day that can be read, whatever someone picks.
+    var worst = 99.0, buttons = 99.0; for x in stride(from: 0, through: 255, by: 51) { for y in stride(from: 0, through: 255, by: 51) { for z in stride(from: 0, through: 255, by: 85) { for other in [0xFFFFFF, 0, 0x808080, 0xF2BE2E, 0x16305C] {
+        let c = TeamColors(first: x << 16 | y << 8 | z, second: other), f = c.fit; worst = min(worst, Look.contrast(f.first, f.ink), Look.contrast(f.second, f.ink)); buttons = min(buttons, Look.contrast(c.accent, 0xFFFFFF) / 4.5, Look.contrast(c.accent, 0x1E1E1E) / 2.5) } } } }
+    check(worst >= 3, true, "game day in any colors, \(worst)"); check(buttons >= 0.99, true, "and its buttons, \(buttons)")
+    for (n, c) in TeamColors.ready { TeamColors.now = c; let p = Theme.gameday.paint, l = Look.of(.gameday); clear(p.ink, p.left, 3, n); clear(p.ink, p.tray, 3, n); clear(p.last, p.end, 3, n + " at the end"); clear(l.word, l.accent, 3.5, n + ", words"); check(Theme.gameday.isLight, p.ink != 0xFFFFFF, n) }; TeamColors.now = .usual
+    endings()
     let seen = Theme.allCases.map { "\($0.paint.left) \($0.paint.tray) \($0.paint.edge ?? 0)" }; check(Set(seen).count, seen.count, "no two the same")
+}
+
+/// What happens when time is up: it starts out of sight, stays in the air for three seconds and is all gone after.
+func endings() {
+    let screen = CGRect(x: 0, y: 0, width: 1512, height: 982), size = CGSize(width: 164, height: 68)
+    // In every corner, in the middle and on a small screen, there is something to see, and it is inside the room.
+    for (n, at) in [CGPoint(x: 1338, y: 880), CGPoint(x: 10, y: 880), CGPoint(x: 1338, y: 10), CGPoint(x: 10, y: 10), CGPoint(x: 680, y: 450)].enumerated() { for big in [false, true] { for e in Ending.real {
+        let f = CGRect(origin: at, size: size), room = Air.room(f, in: screen, big: big), home = f.offsetBy(dx: -room.minX, dy: -room.minY)
+        check(screen.contains(room) && room.contains(f), true, "the room holds the timer and is on the screen, \(n)")
+        let bits = Air.bits(e, room: room.size, home: home, colors: [1, 2, 3], big: big), again = Air.bits(e, room: room.size, home: home, colors: [1, 2, 3], big: big); var most = 0
+        check((8...560).contains(bits.count), true, "\(e): \(bits.count) of them")
+        for t in stride(from: -0.5, through: Air.long + 1, by: 0.1) {
+            var seen = 0
+            for (i, b) in bits.enumerated() { let p = b.at(t - b.start), q = again[i].at(t - b.start)
+                if ![p.x, p.y, p.turn, p.wide, p.tall, p.alpha].allSatisfy(\.isFinite) || p.x != q.x || p.alpha < 0 || p.alpha > 1 { failures += 1; print("FAIL \(e) at \(t)"); return }
+                if t < 0 || t > Air.long + 0.6 { check(p.alpha, 0, "\(e) is not there at \(t)") } else if p.alpha > 0.5, !home.contains(CGPoint(x: p.x, y: p.y)) { seen += 1 } }
+            most = max(most, seen)
+        }
+        check(most >= min(6, bits.count / 3), true, "\(e) can be seen at place \(n): \(most)")
+        if n == 0 { check(bits.allSatisfy { Air.picture($0) != nil }, true, "\(e) has pictures") }
+    } } }
+    check(Air.room(CGRect(x: 100, y: 100, width: 164, height: 68), in: CGRect(x: 0, y: 0, width: 400, height: 300), big: false), CGRect(x: 0, y: 0, width: 400, height: 300), "a tiny screen is all of it")
+    for t in Theme.allCases { check(Ending.real.contains(Ending.of(t)), true, "\(t) has one") }
+    check(Set((0..<8).map { Ending.any.pick(.original, $0)! }).count, 8, "a surprise goes through all of them"); check(Ending.none.pick(.original, 1), nil, "nothing is nothing"); check(Ending.theme.pick(.notebook, 4), .planes, "with the theme")
 }

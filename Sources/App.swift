@@ -32,6 +32,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     let blocker: Blocker
     let weekly: Weekly
     let paper: Paper
+    private(set) lazy var room = BreakRoom(app: self, defaults: defaults)
+    let party = Celebration()
+    /// A small start that is going on. For SmallStart.swift.
+    var roll: Roll?
+    // For Comeback.swift: a break that is over and nobody back yet.
+    var comeback: Comeback?, fetching: Timer?, overAt = 0.0, whereNow = Focus.Whereabouts.unknown
     let thoughts: Thoughts
     private(set) lazy var tray = Tray(app: self)
     private(set) lazy var carrier = Carrier(app: self)
@@ -41,12 +47,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private let menu = NSMenu()
     private var statusItem: NSStatusItem!
+    /// Not while it is only being checked.
+    static var inMenuBar = true
     private var statusText: String?, statusStill = false
     private var activity: NSObjectProtocol?
     private var previousApp: NSRunningApplication?
     private(set) lazy var welcome = Welcome(app: self)
     private(set) lazy var today = Today(app: self)
     private(set) lazy var settings = SettingsWindow(app: self)
+    private(set) lazy var sites = SitesWindow(app: self)
     private var focusWhenActive = false
     /// The welcome was seen to the end. Until then, opening the app opens the welcome.
     var welcomed: Bool { get { defaults.bool(forKey: "welcomed") } set { defaults.set(newValue, forKey: "welcomed") } }
@@ -72,6 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var brokeOff = false
     /// You said to keep going, so only you say when it stops. `touched` is what had been worked when the Mac was last touched.
     private var stayed = false, touched: Double?
+    /// Everything was just cleared, and nothing may be saved on the way out.
+    var resetting = false
     // For Placing.swift.
     var hideSizeLabel: DispatchWorkItem?, tiny: NSSize?
 
@@ -88,8 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         blocker = Blocker(defaults: defaults)
         weekly = Weekly(defaults: defaults)
         paper = Paper(defaults: defaults)
+        TeamColors.load(defaults)
         thoughts = Thoughts(defaults: defaults)
         super.init()
+        loadPersona()
     }
 
     // MARK: Launch
@@ -104,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         buildPanel()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.isVisible = Self.inMenuBar
         statusItem.button?.image = NSImage(systemSymbolName: "timer", accessibilityDescription: "Pip the Timer")
         statusItem.button?.imagePosition = .imageLeft
         statusItem.button?.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
@@ -116,10 +130,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         paper.now = { [weak self] in self?.game.now() ?? Date() }
         paper.busy = { [weak self] in self.map { $0.model.hasTimer && !$0.model.finished && !$0.resting } ?? true }
         paper.changed = { [weak self] in self?.today.paperCame() }
+        Daily.offices = { [weak self] in self?.offices ?? [] }
+        Daily.news = { [weak self] in self?.paper.stories ?? [] }
         Daily.moment = { [weak self] d in self.flatMap { Moments.on(d, for: $0.paper.topics) } }
         blocker.onCaught = { [weak self] in self?.caught($0) }
         blocker.onDenied = { [weak self] in self?.focus.heard($0, denied: $1) }
-        focus.onBlocked = { [weak self] in self?.settings.refresh() }
+        focus.onBlocked = { [weak self] in self?.settings.refresh(); self?.sites.refresh() }
         PipView.sound = { [weak self] in self?.sounds.play($0) }
         decorate()
 
@@ -153,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                                                object: nil, queue: .main) { [weak self] _ in self?.keepOnScreen() }
         if let front = NSWorkspace.shared.frontmostApplication, front != .current { previousApp = front }
 
+        watchTheClock()
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--start"), i + 1 < args.count, let d = parseDuration(args[i + 1]) {
             showPanel()
@@ -177,7 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         watchTheDay()
         QuietWindow.onClose = { [weak self] in
             if self?.today.window?.isVisible != true { self?.dropOffer() }
-            guard let self, NSApp.isActive, ![welcome.window, today.window, settings.window, news.window].contains(where: { $0?.isVisible == true }) else { return }
+            guard let self, NSApp.isActive, ![welcome.window, today.window, settings.window, sites.window, news.window].contains(where: { $0?.isVisible == true }) else { return }
             giveBackFocus()
         }
     }
@@ -213,6 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if resetting { return } // or the old town is written back
         if view?.holding == true { endHolding(keep: true) } // half a thought is still one
         model.save()
         backups.keep(game.day(Date()))
@@ -332,9 +350,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         dropPlan()
         let wasBreak = resting
         let before = game.goalMet, late = model.late, end = model.endedAt
-        let (home, new) = earn(at: end)
+        let (home, new) = earn(done: roll != nil, at: end)
         aims.over(worked: model.worked)
-        view.ending = aims.now == nil ? nil : .done
+        view.ending = question
         view.rests = home != nil
         view.built = home?.icon
         quieted = false; stayed = false
@@ -366,12 +384,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             view.refresh()
             return sounds.play(.done)
         }
-        sounds.playAlarm()
+        // A small start ends softly. Someone who has just got going should not be startled out of it.
+        // On a call it is one soft sound. The timer itself says the rest.
+        if roll != nil || Calls.known == true { sounds.play(dayDone ? .day : .done) } else { sounds.playAlarm() }
         if NSWorkspace.shared.isVoiceOverEnabled { // the timer never takes the keyboard, so it is said
             NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [.announcement: wasBreak ? "Break is over" : "Time's up", .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
         if !quiet { welcomeHome(new, before) }
-        if wasBreak { breakOver() } else { lookIn(working: home != nil || aims.now != nil) }
+        if wasBreak { breakOver(); startFetching() } else { celebrate(big: dayDone); lookIn(working: home != nil || aims.now != nil) }
     }
 
     // MARK: After the end
@@ -451,9 +471,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // A break, or too short to have built anything.
         guard aims.now != nil || standing != nil || !resting && model.worked - (idle ?? 0) >= Game.shortest - 1 else { return resetTimer() }
         model.stop(idle: idle ?? 0)
-        let (home, new) = earn(at: model.endedAt)
+        let (home, new) = earn(done: roll != nil, at: model.endedAt)
         aims.over(worked: model.worked)
-        view.ending = aims.now == nil ? nil : .done
+        view.ending = question
         view.rests = home != nil
         view.built = home?.icon
         view.finishing = new == nil ? .hop : game.finishing
@@ -499,6 +519,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         game.onBreak = now
         breakAsked = false; leaving = nil; dayDone = false; standing = nil; stayed = false
         aims.close(done: false, worked: model.worked)
+        roll = nil
         view.praise = nil
         today.note = nil
         if game.onBreak { today.say(record: record) } // straight into a break, so it is told there
@@ -509,6 +530,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // A break keeps the place you were working, so Pip can walk you back to it. Not when that was hours ago.
         if !game.onBreak || focus.date().timeIntervalSince(focus.workedAt) > 1200 { focus.begin() }
         if game.onBreak { paper.breakBegan() } else { paper.workBegan() }
+        stopFetching(); room.leave(); party.stop()
         model.start(seconds, remember: remember && !game.onBreak, exact: exact, open: open) // "Again" is always work
         view.field.stringValue = ""
         showPanel()
@@ -517,6 +539,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         sounds.play(.start)
         giveBackFocus()
         welcomeHome(built, before)
+        // A break has a page of its own. Never in the middle of a call.
+        if game.onBreak, room.greets, Calls.known != true { today.rest() }
     }
 
     // MARK: Choosing the next one while this one runs
@@ -577,6 +601,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }, completionHandler: { new.alphaValue = 1; old.close(); old.alphaValue = 1 })
     }
 
+    /// How Pip talks, to be heard and picked.
+    func chooseVoice() { sounds.play(.tap); welcome.chooseVoice() }
+    func openSites() { sounds.play(.tap); sites.show(takeFocus: true) }
+    /// Where the Mac keeps who may ask a browser for its address.
+    func allowWebsites() {
+        sounds.play(.tap)
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
+    }
+
     /// Picking an alarm plays it, so there is no separate preview button.
     func setAlarm(_ alarm: Alarm?) {
         sounds.alarm = alarm
@@ -601,7 +634,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func welcomeHome(_ built: Session?, _ before: Bool, said: Bool = false) {
         guard built != nil else { return }
         dressPip()
-        if today.window?.isVisible == true || (game.goalMet && !before) || !game.got.isEmpty || game.came {
+        if today.window?.isVisible == true || (game.goalMet && !before) || !game.got.isEmpty || game.cast != nil || game.raised != nil || game.came {
             today.show(takeFocus: false, built: true, said: said)
             if !said, let word = built.flatMap(game.record), today.note == word { told = built?.at; record = nil }
         }
@@ -612,13 +645,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard let a = aims.now else { return resetTimer() }
         dropPlan()
         sounds.stopAlarm()
-        let worked = model.worked, before = game.goalMet
+        let worked = model.worked, before = game.goalMet, small = roll, seen = roll != nil && model.finished
+        roll = nil
         let (home, built) = earn(done: true), spent = aims.close(done: true, worked: worked)?.spent ?? a.before + worked
         game.onBreak = false
         dressPip()
         model.reset(); standing = nil; record = nil
-        view.praise = word(for: home) ?? "Finished in \(max(1, Int((spent / 60).rounded()))) min"
+        view.praise = small.map { Roll.words(planned: $0.planned, did: spent) } ?? word(for: home) ?? "Finished in \(max(1, Int((spent / 60).rounded()))) min"
         sounds.play(dayDone || game.goalMet && !before ? .day : .done)
+        if !seen { celebrate(big: dayDone || game.goalMet && !before) } // it had its moment when the time was up
         dayDone = false
         tray.show(thoughts.waiting)
         if built == nil { today.refresh(); today.proud() } else { welcomeHome(built, before, said: true) }
@@ -629,6 +664,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func ended(_ first: Bool) {
         guard let a = aims.now, let asked = view.ending else { if first { stopAlarm() } else if view.rests { sounds.stopAlarm(); begin("break") } else { startAgain() }; return }
         sounds.stopAlarm()
+        if asked.rolls { return first ? rollOn() : reached() }
         if asked == .done {
             if first { return reached() }
             sounds.play(.tap)
@@ -643,6 +679,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     /// How long a session usually is for you.
+    var usualTime: Double { usual }
     private var usual: Double { model.lastDuration >= Game.shortest ? model.lastDuration : 1500 }
     /// The label or break in what was typed, and the time in it: "open school" is open.
     func kind(_ typed: String) -> (Game.Purpose, rest: String)? {
@@ -885,7 +922,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     /// Pip takes you back to where you were working and says why it matters.
     private func carryBack(from p: Focus.Place) {
-        let titles = ["Pip to the rescue!", "I saved your spot.", "Room for two!"], strayed = focus.strayed
+        let titles = persona.script.stray, strayed = focus.strayed
         // Back by yourself, ended or paused by hand: then there is nothing to fetch you from.
         let still: () -> Carrier.Moment = { [weak self] in if let self, model.held, case .away = focus.state { .still(Carrier.pause) } else { .never } }
         carry(titles[min(max(focus.drifts, 1), titles.count) - 1], why(p.name), when: still) { [weak self] in
@@ -925,14 +962,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             case .lost: .still(Self.settled) // it could be work as well, so only once you have clearly stopped
             }
         }
-        carry("Break's over.", deadlines.next(for: game.label.name).map(deadlines.nudge) ?? "Back to \(focus.work?.place.name ?? "work").", patience: Self.fresh, when: when)
+        carry(persona.script.over, deadlines.next(for: game.label.name).map(deadlines.nudge) ?? "Back to \(focus.work?.place.name ?? "work").", patience: Self.fresh, when: when)
     }
     /// Later than this after a break, it is not about the break any more.
     static let fresh = 20.0, settled = 5.0
     /// From Settings: the real thing, only to the timer instead of to your work.
     func tryCarrying() {
         showPanel()
-        carrier.show(.init(title: "All aboard the Pip Express!", reason: "Move the mouse and I let go.", look: .happy), from: panel.frame, takes: true, when: { .still(0.5) }, target: { [weak self] in self?.panel.frame }) {}
+        carrier.show(.init(title: persona.script.ride, reason: "Move the mouse and I let go.", look: .happy), from: panel.frame, takes: true, when: { .still(0.5) }, target: { [weak self] in self?.panel.frame }) {}
     }
     private var lastCaught = -1000.0
     /// A blocked site was opened. The page is gone already; with a timer running Pip takes you back as well.
@@ -940,7 +977,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // A break is yours. The site stays shut, and that is all.
         guard focus.on, model.running, !resting, focus.work != nil, carrier.step == .none, Focus.now - lastCaught > 15 else { return }
         lastCaught = Focus.now
-        carry("Not \(name).", why(name), patience: 10) { [weak self] in if let self, model.running, !resting { .still(Carrier.pause) } else { .never } }
+        carry(Persona.fill(persona.script.shut, name), why(name), patience: 10) { [weak self] in if let self, model.running, !resting { .still(Carrier.pause) } else { .never } }
     }
 
     /// The Mac asks its own question about websites the first time this is switched on.
@@ -969,7 +1006,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         dropPlan()
         let before = game.goalMet, built = bank(), worked = !resting
         game.onBreak = false
-        aims.close(done: false, worked: model.worked)
+        aims.close(done: false, worked: model.worked); roll = nil
         let home = standing
         model.reset(); standing = nil
         sayRecord(home) // after five more, or a round that was broken off
@@ -995,8 +1032,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard model.finished else { return }
         sounds.stopAlarm()
         // The first tap anywhere only quiets it, so the answer is never lost by accident.
-        if aims.now != nil, view.ending == .done, !quieted { quieted = true; quietedAt = model.sinceEnd; return }
+        if aims.now != nil, view.ending == .done || view.ending?.rolls == true, !quieted { quieted = true; quietedAt = model.sinceEnd; return }
         quieted = false
+        if roll != nil { return reached() }
         aims.close(done: false, worked: model.worked)
         let home = standing
         model.reset(); standing = nil
@@ -1010,12 +1048,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// The ones to pick from: always there, here this week, and yours.
     var themes: (always: [Theme], week: [Theme], mine: [Theme]) {
-        (Theme.originals, Weekly.now(game.now()).themes, weekly.mine(game.now(), on: view.theme))
+        (Theme.always, Weekly.now(game.now()).themes, weekly.mine(game.now(), on: view.theme) + (game.christmas ? [.christmas] : []))
     }
-    func setTheme(_ theme: Theme) {
+    func wear(_ theme: Theme) {
         view.theme = theme
         Look.wear(theme)
         defaults.set(theme.rawValue, forKey: "theme")
+    }
+    func setTheme(_ theme: Theme) {
+        wear(theme)
         sounds.play(.tap)
         settings.refresh()
         if settings.window?.isVisible != true { today.refresh() }
@@ -1026,6 +1067,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func showPanel() { if !panel.isVisible { panel.orderFrontRegardless() } }
 
     func hideTimer() {
+        stopFetching()
         tray.tuck()
         panel.orderOut(nil)
     }
@@ -1035,7 +1077,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     /// Lets the app you were using have the keyboard again.
-    private func giveBackFocus() {
+    func giveBackFocus() {
         panel.makeFirstResponder(nil)
         panel.invited = false
         if panel.isKeyWindow {

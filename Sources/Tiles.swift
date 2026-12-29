@@ -79,35 +79,14 @@ final class LabelTab: SoftButton {
     }
 }
 
-/// One choice of day: a big icon and how many sessions it asks for.
-final class DayTile: StandingButton {
-    private let day: DaySize, on: Bool
-    override var corner: CGFloat { 22 }
-    init(_ day: DaySize, on: Bool, press: @escaping () -> Void) {
-        self.day = day; self.on = on
-        super.init(day.title, says: "\(day.title) day, \(day.rawValue) sessions", on: on, press: press)
-        size(136, 150)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override func draw(_ dirtyRect: NSRect) {
-        if on { Touch.well(bounds, radius: corner, dark: Touch.dark(effectiveAppearance), fill: accent.withAlphaComponent(0.12)) }
-        func put(_ s: String, _ font: NSFont, _ color: NSColor, _ y: CGFloat) {
-            let a = NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: color])
-            a.draw(at: NSPoint(x: (bounds.width - a.size().width) / 2, y: y))
-        }
-        thing.place(NSRect(x: (bounds.width - 98) / 2, y: 48, width: 98, height: 98), Icon.at(98, day.icon).cgImage(forProposedRect: nil, context: nil, hints: nil))
-        put(day.title, roundedFont(16, .semibold), on ? Look.accentWords : .labelColor, 30)
-        put("\(day.rawValue) sessions", .systemFont(ofSize: 12), .secondaryLabelColor, 13)
-    }
-}
-
 /// A kind of work and the building it puts up. Pick as many as you like.
 final class WorkTile: StandingButton {
-    enum Size { case tiny, small, big
+    enum Size { case tiny, snug, small, big
         /// The tile, its picture, how high that stands, and the words.
         fileprivate var look: (NSSize, CGFloat, CGFloat, CGFloat, CGFloat) {
             switch self {
             case .tiny: (NSSize(width: 77, height: 69), 44, 22, 11, 6)
+            case .snug: (NSSize(width: 92, height: 84), 58, 23, 11.5, 7)
             case .small: (NSSize(width: 88, height: 96), 62, 28, 12, 10)
             case .big: (NSSize(width: 86, height: 112), 76, 32, 13, 13)
             }
@@ -189,7 +168,7 @@ final class BuildingGrid: NSView {
             thing.place(bounds.insetBy(dx: 6, dy: 6), Icon.at(bounds.width - 12, icon, small: true).cgImage(forProposedRect: nil, context: nil, hints: nil))
         }
     }
-    static let side: CGFloat = 58, columns = 6
+    static let side: CGFloat = 58, columns = 7
     private var tiles: [Tile] = [], at = 0
     private let name = NSTextField(labelWithString: ""), picked: (String) -> Void
 
@@ -360,7 +339,7 @@ final class Bar: NSView {
 
 /// Centred rows that wrap.
 final class FlowView: NSView {
-    init(_ views: [NSView], width: CGFloat, line: CGFloat, gap: CGFloat) {
+    init(_ views: [NSView], width: CGFloat, line: CGFloat, gap: CGFloat, left: Bool = false) {
         var rows: [[NSView]] = [[]], used: CGFloat = 0
         for v in views {
             if used + v.frame.width > width, !rows[rows.count - 1].isEmpty { rows.append([]); used = 0 }
@@ -370,7 +349,7 @@ final class FlowView: NSView {
         let height = CGFloat(rows.count) * (line + gap) - gap
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
         for (i, row) in rows.enumerated() {
-            var x = (width - row.reduce(-gap) { $0 + $1.frame.width + gap }) / 2
+            var x = left ? 0 : (width - row.reduce(-gap) { $0 + $1.frame.width + gap }) / 2
             for v in row {
                 v.setFrameOrigin(NSPoint(x: x.rounded(), y: height - CGFloat(i) * (line + gap) - line + (line - v.frame.height) / 2))
                 addSubview(v)

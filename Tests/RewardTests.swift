@@ -19,11 +19,11 @@ private func past(_ n: Int, icon: String? = nil) -> [[String: Any]] {
 }
 
 func rewards() {
-    check(Game(defaults: UserDefaults(suiteName: "local.simpletimer.tests.reward")!).worldChoice, .year, "seasons are on unless switched off")
-    let off = fresh("reward"); check(off.worldChoice, .plain, "the plain calendar of these tests")
+    check(Game(defaults: UserDefaults(suiteName: "local.simpletimer.tests.reward")!).holidays, true, "holidays are on unless switched off")
+    let off = fresh("reward"); check(off.holidays, false, "the plain calendar of these tests")
     // The catalog.
     let all = Gift.everything
-    check(Set(all.map(\.id)).count, all.count, "every id once"); check(Gift.pool.count, 42, "in the pool"); check(all.count, Gift.pool.count + 3 + 20 + 12 + 3, "all there is")
+    check(Set(all.map(\.id)).count, all.count, "every id once"); check(Gift.pool.count, 42, "in the pool"); check(all.count, Gift.pool.count + 3 + 32 + 17 + 3, "all there is")
     check(Gift.presents.count, 45, "45 presents"); check(Array(Gift.presents.prefix(20)), [1, 2, 4, 6, 9, 12, 16, 20, 25, 30, 36, 42, 49, 56, 64, 72, 81, 90, 100, 110], "close together at first"); check(Gift.presents.last, 360, "the last at 360")
     check(Set(Gift.work.compactMap { g in if case .work(let b) = g.from { b } else { nil } }).isSubset(of: Set(Game.buildings.map(\.icon))), true, "work gifts come from buildings there are")
     for g in all { for p in g.pictures(eyes: true) { check(Icon.cut([p], 8) != nil, true, "a picture \(p)") } }
@@ -54,7 +54,7 @@ func rewards() {
         check(good, true, "a present exactly when it is due (\(take))"); check(at, Gift.presents, "at every count (\(take))"); check(boxes, 45, "45 opened"); check(g.opened, 45, "and counted")
         check(Set(got).count, 45, "nothing twice"); check(Set(Gift.pool + Gift.milestones).isSubset(of: Set(g.have)), true, "everything in the end"); check(g.queue, [], "nothing left"); check(g.nextPresent == nil, true, "and nothing due"); check(g.waiting, 0, "no empty box")
         check(got[18], "gold", "gold at 100"); check(got[28], "disco", "disco at 200"); check(got[38], "galaxy", "galaxy at 300"); check(g.nextLine, "400 sessions together", "then it just counts")
-        check(Set(g.have).isSuperset(of: Gift.work), true, "and everything from work"); check(g.have.count, 45 + 20, "and no more than that")
+        check(Set(g.have).isSuperset(of: Gift.work), true, "and everything from work"); check(g.have.count, 45 + 32, "and no more than that")
         // Nothing that is still to come is ever named.
         check(lines.contains { l in all.contains { l.contains($0.title) } }, false, "the line keeps the secret"); check(lines.contains("One more session to the next present"), true, "one more"); check(lines.contains("3 more sessions to the next present"), true, "three more"); check(lines.contains("A present is waiting"), true, "waiting")
         forget("reward\(take)")
@@ -102,20 +102,27 @@ func rewards() {
     let o = fresh("reward4", ["game.sessions": past(9, icon: "gym") + past(12, icon: "tower") + past(5, icon: "school"), "game.best": 26, "game.labels": [["Reading", "library"]]]); o.label = o.labels[0]; _ = o.finish(worked: 1500)
     check(o.got.map(\.id), ["tie"], "a town from before gets what it is owed"); check(o.why(o.got), "12 sessions at the tower", "the most work first"); _ = o.finish(worked: 1500); check(o.got.map(\.id), ["sweatband"], "one at a time"); _ = o.finish(worked: 1500); check(o.got.map(\.id), ["pencil"], "until it has all"); _ = o.finish(worked: 1500); check(o.got, [], "and no more"); forget("reward4")
     check(o.why([Gift.of("tie")!, Gift.of("sweatband")!]), "From the tower and the gym, to keep", "two places named"); check(Today.arrival([Gift.of("tie")!, Gift.of("pencil")!]), "Pip got a tie and a pencil!", "two things"); check(Today.arrival([.santa, .witch, .bunny]), "Pip got three new things!", "three")
-    check(Game.buildings.filter { b in !Gift.work.contains { $0.from == .work(b.icon) } }.map(\.icon).sorted().count, Game.buildings.count - 20, "20 buildings bring something")
+    check(Game.buildings.filter { b in !Gift.work.contains { $0.from == .work(b.icon) } }.map(\.icon).sorted().count, Game.buildings.count - 32, "32 buildings bring something")
+
+    // The shelf: hours of one kind of work, cast in better and better metal.
+    let m = fresh("reward6", ["game.labels": [["Law", "courthouse"], ["Home", "home"]]]); m.label = m.labels[0]
+    _ = m.finish(worked: 1800); check(m.cast == nil, true, "not after half an hour"); check(m.shelf, [], "nothing there yet"); _ = m.finish(worked: 1800); check(m.cast?.id, "courthouse.1", "after the first hour"); check(m.cast?.title, "A porcelain courthouse", "what it is"); m.cast = nil
+    m.label = m.labels[1]; _ = m.finish(worked: 3600 * 6); check(m.cast?.id, "home.5", "only the finest is shown"); m.cast = nil; _ = m.finish(worked: 1500); check(m.cast == nil, true, "never twice"); check(m.shelf.map(\.id), ["courthouse.1", "home.5"], "one of each building"); check(m.hours(at: "home") + " " + m.place("home"), "6 hours at home", "said plainly")
+    while let s = m.sessions.last { m.remove(s) }; check(m.shelf.count, 2, "and never taken away"); check(Game(defaults: m.store).shelf, m.shelf, "kept"); check(Backups.keys.contains("shelf.have"), true, "and backed up"); forget("reward6")
+    let e = fresh("reward7", ["game.sessions": past(40, icon: "gym")]); check(e.shelf.map(\.id), ["gym.15"], "an older town finds it filled"); e.addLabel("Gym", icon: "gym"); _ = e.finish(worked: 1500); check(e.cast == nil, true, "with nothing to announce"); let grown = e.sessions.last!; _ = e.grow(grown, to: 3600 * 40); check(e.cast?.id, "gym.50", "a session that went on counts too"); forget("reward7")
+    for b in Game.buildings { check(Icon.image("model-" + b.icon).size.width > 1, true, "a model of the \(b.name)") }
 
     // From the world and the holiday.
-    let y = fresh("reward5", ["holiday": 0]); y.now = { day(2026, 6, 10) }; y.turnSeason()
-    check(y.place, .beach, "June is the beach"); check(y.wearing, ["shades"], "sunglasses by themselves"); check(y.have, [], "not his yet"); check(y.things.map(\.id), ["shades"], "but there to try")
+    let y = fresh("reward5", ["holiday": 0]); y.settle(.beach); y.now = { day(2026, 6, 10) }; y.turnSeason()
+    check(y.place, .beach, "on the beach"); check(y.wearing, ["shades"], "sunglasses by themselves"); check(y.have, [], "not his yet"); check(y.things.map(\.id), ["shades"], "but there to try")
     _ = y.finish(worked: 1500); check(y.got.map(\.id), ["shades"], "his after one session"); check(y.why(y.got), "From Beach Days, to keep", "with a reason"); y.got = []; _ = y.finish(worked: 1500); check(y.got, [], "once")
-    y.now = { day(2026, 7, 10) }; y.turnSeason(); check(y.wearing, ["ranger"], "July brings its own, and June's is put away"); check(y.things.map(\.id), ["shades", "ranger"], "but stays his")
-    y.wear(Gift.of("ranger")!, false); check(y.wearing, [], "off is off"); y.turnSeason(); check(y.wearing, [], "until the world turns"); y.now = { day(2026, 8, 3) }; y.turnSeason(); check(y.wearing, ["helmet"], "and then there is a new one")
-    while y.waiting > 0 { y.choose(y.nextPresent!.inside[0]) }; check(y.wearing.contains("helmet"), false, "a hat you chose stays on"); check(y.wearing.contains("flower"), true, "the flower"); y.now = { day(2026, 9, 3) }; y.turnSeason(); check(y.wearing.contains("apple"), false, "a world never undresses him"); check(y.wearing.contains("flower"), true, "of what you chose")
-    y.now = { day(2026, 10, 30) }; y.turnSeason(); check(y.wearing.contains("witch"), true, "a holiday goes over it"); check(y.place, .mushroom, "in the mushroom wood"); check(y.wearing.contains("flower"), false, "for a few days"); _ = y.finish(worked: 1500); check(Set(y.got.map(\.id)), ["witch", "shroom"], "both are his"); y.got = []
+    y.now = { day(2026, 7, 10) }; y.settle(.camp); y.turnSeason(); check(y.wearing, ["ranger"], "the next place brings its own, and the last one is put away"); check(y.things.map(\.id), ["shades", "ranger"], "but stays his")
+    y.wear(Gift.of("ranger")!, false); check(y.wearing, [], "off is off"); y.turnSeason(); check(y.wearing, [], "until you move on"); y.settle(.moon); y.now = { day(2026, 8, 3) }; y.turnSeason(); check(y.wearing, ["helmet"], "and then there is a new one")
+    while y.waiting > 0 { y.choose(y.nextPresent!.inside[0]) }; check(y.wearing.contains("helmet"), false, "a hat you chose stays on"); check(y.wearing.contains("flower"), true, "the flower"); y.settle(.orchard); y.now = { day(2026, 9, 3) }; y.turnSeason(); check(y.wearing.contains("apple"), false, "a world never undresses him"); check(y.wearing.contains("flower"), true, "of what you chose")
+    y.settle(.mushroom); y.now = { day(2026, 10, 30) }; y.turnSeason(); check(y.wearing.contains("witch"), true, "a holiday goes over it"); check(y.place, .mushroom, "in the mushroom wood"); check(y.wearing.contains("flower"), false, "for a few days"); _ = y.finish(worked: 1500); check(Set(y.got.map(\.id)), ["witch", "shroom"], "both are his"); y.got = []
     y.now = { day(2026, 11, 8) }; y.turnSeason(); check(y.wearing.contains("flower"), true, "and it comes back"); check(y.wearing.contains("witch"), false, "the witch hat put away")
     y.now = { day(2026, 12, 20) }; y.turnSeason(); check(y.wearing.contains("santa"), true, "Christmas"); check(y.things.filter { $0 == .santa }.count, 1, "one Santa hat, from the world and the holiday"); y.wear(.santa, false); check(y.wearing.contains("flower"), true, "off again"); y.turnSeason(); check(y.wearing.contains("santa"), false, "and left alone")
     y.now = { day(2027, 1, 9) }; y.turnSeason(); y.now = { day(2027, 12, 20) }; y.turnSeason(); check(y.wearing.contains("santa"), true, "until next year"); forget("reward5")
-    let c = fresh("reward5", ["holiday": 1]); c.now = { day(2026, 6, 10) }; c.turnSeason(); check(c.place, .christmas, "always Christmas"); check(c.wearing, ["santa"], "with its hat"); _ = c.finish(worked: 1500); check(c.got, [.santa], "to keep"); forget("reward5")
     let up = fresh("reward5", ["holiday": 0, "holiday.now": "christmas", "pip.noSanta": true, "game.best": 30]); up.now = { day(2026, 12, 24) }; up.turnSeason(); check(up.wearing.contains("santa"), false, "9.0 without the hat stays without it"); forget("reward5")
 
     // Balls and colors take each other's place.
@@ -152,8 +159,8 @@ func motions() {
     for _ in 0..<20 { let round = (0..<16).map { _ in g.nextMove() }; good = good && Set(round).count == 16 && round.first != bag.last; bag = round }
     check(Move.allCases.count, 16, "sixteen ways"); check(good, true, "all of them before one repeats, and never the same twice in a row")
     // Which one is shown: small for a session, the whole turn for a day or a goal.
-    g.size = .light; _ = g.finish(worked: 1500); if case .small = g.finishing {} else { check(false, true, "a small one for a session") }
-    while g.today.count < g.size.rawValue - 1 { _ = g.finish(worked: 1500) }; _ = g.finish(worked: 1500); check(g.finishing, .lap, "once round for the whole day"); _ = g.finish(worked: 1500); check(g.finishing != .lap, true, "not for one more"); _ = g.finish(worked: 1500, done: true); check(g.finishing, .lap, "once round for something finished"); forget("moves")
+    g.plan(2); _ = g.finish(worked: 1500); if case .small = g.finishing {} else { check(false, true, "a small one for a session") }
+    while g.today.count < g.target - 1 { _ = g.finish(worked: 1500) }; _ = g.finish(worked: 1500); check(g.finishing, .lap, "once round for the whole day"); _ = g.finish(worked: 1500); check(g.finishing != .lap, true, "not for one more"); _ = g.finish(worked: 1500, done: true); check(g.finishing, .lap, "once round for something finished"); forget("moves")
 
     let kinds = [[]] + Gift.everything.filter { $0.spot == .skin }.map { [$0.id] }
     for on in kinds { for hat in [false, true] { for m in Move.allCases {

@@ -1,9 +1,16 @@
 import AppKit
 
-/// The town's year. One world is always on, from the first of the month to the last, and holidays are laid over it.
+/// The places a town can be in. You are in one until it is built, and seasons and holidays come over it by themselves.
 /// Everything here is data: what stands on the island, what is in the air, the sky, and what Pip keeps from it.
 enum World: String, CaseIterable {
     case lights, sweets, puddles, bloom, clouds, beach, camp, moon, orchard, mushroom, railway, christmas
+    /// Real cities.
+    case chicago, losangeles, newyork, nashville, sanfrancisco
+    /// A college town.
+    case campus
+    static let year = Array(allCases.prefix(12)), cities = Array(allCases[12..<17]), spots = cities + [.campus]
+    /// The name of the city, where it is one.
+    var city: String? { Self.cities.contains(self) ? title : nil }
 
     var title: String {
         switch self {
@@ -19,17 +26,14 @@ enum World: String, CaseIterable {
         case .mushroom: "Mushroom Wood"
         case .railway: "Little Railway"
         case .christmas: "Christmas"
+        case .chicago: "Chicago"
+        case .losangeles: "Los Angeles"
+        case .newyork: "New York"
+        case .nashville: "Nashville"
+        case .sanfrancisco: "San Francisco"
+        case .campus: "Ann Arbor"
         }
     }
-    /// Christmas runs from December 1 through New Year's Day. Every other world is its own month, and January starts on the 2nd.
-    static func on(_ date: Date, _ calendar: Calendar = .current) -> World {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = calendar.timeZone
-        let d = c.dateComponents([.month, .day], from: date), m = d.month ?? 1
-        if m == 1, d.day == 1 { return .christmas }
-        return [.lights, .sweets, .puddles, .bloom, .clouds, .beach, .camp, .moon, .orchard, .mushroom, .railway, .christmas][m - 1]
-    }
-
     /// What drifts through the air by day and by night. Rain is a kind of weather and comes on some days only.
     enum Air: String { case none, snow, sprinkles, petals, seeds, gulls, fireflies, stars, leaves, steam, spores }
     var air: (day: Air, night: Air) {
@@ -45,6 +49,8 @@ enum World: String, CaseIterable {
         case .orchard: (.leaves, .none)
         case .mushroom: (.leaves, .spores)
         case .railway: (.leaves, .steam)
+        case .losangeles: (.gulls, .none)
+        case .chicago, .newyork, .nashville, .sanfrancisco, .campus: (.none, .none) // what the season brings
         }
     }
     /// The sky and the water, from the front of the water up to the top of the sky.
@@ -62,6 +68,12 @@ enum World: String, CaseIterable {
         case .mushroom: [0x5F9CA2, 0x9CC6B6, 0xFCE4C0, 0xA9B4E2]
         case .railway: [0x6FA5BE, 0xA8CBD5, 0xFFE0C4, 0xA9C0E4]
         case .christmas: [0x8CC4DE, 0xB8DEED, 0xF0F7FF, 0xC2DEF7]
+        case .chicago: [0x4FA3C4, 0x8CC6DA, 0xEEF6FA, 0x8DBDEB]
+        case .losangeles: [0x3FB4C6, 0x8AD6D6, 0xFFE3C8, 0x8CC3F0]
+        case .newyork: [0x5B9CB8, 0x97C2D3, 0xF3EFEA, 0x93BAE4]
+        case .nashville: [0x5FAFB4, 0x9FD0C8, 0xFFEBD2, 0x92C4EA]
+        case .sanfrancisco: [0x5E9DB2, 0xA3C6CF, 0xF4F1EC, 0xA4C2DE]
+        case .campus: [0x5AA6BC, 0x9BCFD2, 0xFFEFD6, 0x93C2EC]
         }
     }
     var night: [Int] {
@@ -78,6 +90,12 @@ enum World: String, CaseIterable {
         case .mushroom: [0x1D2146, 0x2F2F5E, 0x4B3D70, 0x0F0F2A]
         case .railway: [0x232C4C, 0x35406A, 0x5C4E72, 0x12172F]
         case .christmas: [0x1A2957, 0x293D75, 0x3D4585, 0x12173B]
+        case .chicago: [0x142A4C, 0x204068, 0x37557F, 0x0B1330]
+        case .losangeles: [0x2A2A5C, 0x47407A, 0x8A5A86, 0x141638]
+        case .newyork: [0x1A2648, 0x2C3B66, 0x4E4E80, 0x0D1230]
+        case .nashville: [0x22284F, 0x3B3E70, 0x74527F, 0x11163A]
+        case .sanfrancisco: [0x1C2C48, 0x324764, 0x58627F, 0x101A32]
+        case .campus: [0x1D2A50, 0x35426E, 0x6A5580, 0x10163A]
         }
     }
     /// The beach around the island, by day and by night, where it is not plain sand.
@@ -92,9 +110,11 @@ enum World: String, CaseIterable {
     /// Cloud Kingdom hangs over a bank of clouds and Moon Base stands on a dusty plain. Everywhere else there is water.
     var sea: Bool { self != .clouds && self != .moon }
     /// It rains on one day in this many, or never.
-    var rain: Int { switch self { case .puddles: 2; case .bloom, .orchard, .mushroom, .railway: 6; default: 0 } }
+    var rain: Int { switch self { case .puddles: 2; case .bloom, .orchard, .mushroom, .railway, .chicago, .newyork, .nashville, .campus: 6; case .sanfrancisco: 9; default: 0 } }
     /// Roofs and trees wear the snowy pictures. In Sugar Town that is icing.
     var white: Bool { [.lights, .sweets, .christmas].contains(self) }
+    /// Winter in Chicago, in New York and on campus is white. The other cities hardly see any.
+    func white(in month: Int) -> Bool { white || [.chicago, .newyork, .campus].contains(self) && [12, 1, 2].contains(month) }
     /// What stands where trees would, each as often as it is listed. Pictures from Art/make-town.py and Art/town-worlds.py.
     var trees: [String] {
         switch self {
@@ -110,6 +130,10 @@ enum World: String, CaseIterable {
         case .mushroom: ["shroom", "shroom-b", "oak-f"]
         case .railway: ["oak-f", "pine", "oak-f"]
         case .christmas: ["litpine", "litpine", "litpine", "oak", "oak"]
+        case .chicago, .newyork, .campus: ["oak", "oak", "oak", "pine"] // as the season has them
+        case .nashville: ["oak"]
+        case .losangeles: ["palm", "palm-b", "palm"]
+        case .sanfrancisco: ["pine", "oak", "pine"]
         }
     }
     /// The one big thing by the water, and the smaller ones around the island.
@@ -127,6 +151,12 @@ enum World: String, CaseIterable {
         case .mushroom: "bigshroom"
         case .railway: "station"
         case .christmas: "bigtree"
+        case .chicago: "bean"
+        case .losangeles: "hillsign"
+        case .newyork: "liberty"
+        case .nashville: "guitar"
+        case .sanfrancisco: "goldengate"
+        case .campus: "a2-tower"
         }
     }
     var pieces: [String] {
@@ -143,12 +173,18 @@ enum World: String, CaseIterable {
         case .mushroom: ["hedgehog", "stump"]
         case .railway: ["loco0", "loco1", "loco2", "loco3", "wagon0", "wagon1", "wagon2", "wagon3"]
         case .christmas: ["snowman", "sleigh"]
+        case .chicago: ["skyline-chicago", "hotdog", "tourboat"]
+        case .losangeles: ["skyline-losangeles", "tacotruck", "lifeguard"]
+        case .newyork: ["skyline-newyork", "bigscreen", "pretzel"]
+        case .nashville: ["skyline-nashville", "boot", "honkytonk"]
+        case .sanfrancisco: ["skyline-sanfrancisco", "cablecar", "houses"]
+        case .campus: ["skyline-campus", "a2-cart", "a2-cube", "a2-marquee", "a2-hall", "a2-law", "a2-bowl"]
         }
     }
     /// Its own ground instead of grass, where there is one ("ground-moon").
     var ground: String { [.sweets, .beach, .moon, .orchard, .mushroom].contains(self) ? "ground-" + rawValue : "ground" }
 
-    /// Said once at the top of the page, on its first day.
+    /// Said at the top of the page while nothing stands there yet.
     var hello: String {
         switch self {
         case .lights: "Look up tonight"
@@ -163,70 +199,36 @@ enum World: String, CaseIterable {
         case .mushroom: "Mind the mushrooms"
         case .railway: "All aboard"
         case .christmas: "The tree's up"
+        case .chicago: "Hold on to your hat"
+        case .losangeles: "Windows down"
+        case .newyork: "Look up"
+        case .nashville: "Turn it up"
+        case .sanfrancisco: "Bring a sweater"
+        case .campus: "Class is in"
         }
     }
-    /// The first day of its month, or January 2.
-    static func opens(_ date: Date, _ calendar: Calendar = .current) -> World? {
-        let w = on(date, calendar)
-        return calendar.date(byAdding: .day, value: -1, to: date).map { on($0, calendar) } == w ? nil : w
-    }
-
-    /// Finish one session while a world is here and Pip keeps this from it.
-    var outfit: Gift { Gift.worlds.first { $0.from == .world(self) }! }
-}
-
-/// What the town looks like all year. Holidays come over it, except in Plain.
-enum WorldChoice: Equatable {
-    /// `year` is the usual one. `plain` is only the seasons.
-    case year, world(World), christmas, plain
-    var title: String {
-        switch self { case .year: "Changes with the year"; case .world(let w): w.title; case .christmas: "Always Christmas"; case .plain: "Plain" }
-    }
+    /// Finish one session while a world is here and Pip keeps this from it. Not every world has something.
+    var outfit: Gift? { Gift.worlds.first { $0.from == .world(self) } }
 }
 
 extension Game {
-    /// Saved where the holidays were: 0 goes by the calendar, 1 is always Christmas and 2 is none of it. A world picked by name is kept next to it.
-    var worldChoice: WorldChoice {
-        get {
-            switch store.integer(forKey: "holiday") {
-            case 1: .christmas
-            case 2: .plain
-            default: World(rawValue: store.string(forKey: "world") ?? "").map { .world($0) } ?? .year
-            }
-        }
-        set {
-            var picked: World?
-            if case .world(let w) = newValue, w != .christmas { picked = w }
-            store.set(newValue == .plain ? 2 : [.christmas, .world(.christmas)].contains(newValue) ? 1 : 0, forKey: "holiday")
-            store.set(picked?.rawValue, forKey: "world")
-        }
+    /// Whether the holidays come to your town. The seasons always do. Saved where the worlds were, so 2 is still none of them.
+    var holidays: Bool {
+        get { store.integer(forKey: "holiday") != 2 }
+        set { store.set(newValue ? 0 : 2, forKey: "holiday") }
     }
-    /// The usual one, every world you have been in, and the two that never change. Nothing here says what is still to come.
-    var worldChoices: [WorldChoice] {
-        var been = worldsKept
-        if case .world(let w) = worldChoice, !been.contains(w) { been.append(w) }
-        return [.year] + been.filter { $0 != .christmas }.map { .world($0) } + [.christmas, .plain]
-    }
-    /// The worlds with a finished session in them, in the order of the year.
-    var worldsKept: [World] { let saved = store.stringArray(forKey: "worlds.kept") ?? []; return World.allCases.filter { saved.contains($0.rawValue) } }
-    /// The one the town is in. Nothing in Plain.
-    var world: World? {
-        switch worldChoice { case .year: World.on(now()); case .world(let w): w; case .christmas: .christmas; case .plain: nil }
-    }
+    /// The place the town is in.
+    var world: World? { stops.last!.place }
     /// The town as it is this minute.
-    var weather: Weather { Weather(holiday: holiday, world: world) }
+    var weather: Weather { weather(at: stops.count - 1) }
 
-    /// A session was finished: the world it was in can be picked again from now on, and so can the guest be asked back.
-    func remember(_ at: Date) {
-        let had = store.stringArray(forKey: "worlds.kept") ?? []
-        if let here = world?.rawValue, !had.contains(here) { store.set(had + [here], forKey: "worlds.kept") }
-        meet(Guest.now(at))
-    }
+    /// A session was finished: the guest can be asked back from now on.
+    func remember(_ at: Date) { meet(Guest.now(at)) }
 }
 
 extension AppDelegate {
-    func setWorld(_ c: WorldChoice) {
-        game.worldChoice = c
+    func setHolidays(_ on: Bool) {
+        game.holidays = on
         decorate()
         sounds.play(.tap)
         today.refresh()

@@ -15,6 +15,8 @@
 #   ./test.sh worlds D [P]   pictures of the town in every world, with everyone who visits (P is one part: all, rest, guests, small, moments)
 #   ./test.sh sounds D       every sound as a file
 #   ./test.sh paper          asks the real news sites for their headlines once (the only part that goes online)
+#   ./test.sh breaks D      breaks, games, coming back and the short news, with pictures into D
+#   ./test.sh briefs         writes the short version of today's real stories (goes online too)
 #   ./test.sh saved D P      opens a copy of the saved settings in the file P, with pictures into D
 #   ./test.sh all D          all checks and all pictures
 #
@@ -29,9 +31,15 @@ fi
 part() {
   local n=$1; shift
   cp -f build/tests "build/test-$n"
-  "./build/test-$n" "$@" > "build/$n.log" 2>&1 || { echo "FAILED $n"; grep -h FAIL "build/$n.log" || tail -5 "build/$n.log"; return 1; }
+  nice "./build/test-$n" "$@" > "build/$n.log" 2>&1 || { echo "FAILED $n"; grep -h FAIL "build/$n.log" || tail -5 "build/$n.log"; return 1; }
 }
-logic() { part logic logic || { tail -2 build/logic.log; return 1; }; part work work || { tail -2 build/work.log; return 1; }; tail -2 build/logic.log; tail -1 build/work.log; }
+logic() {
+  local jobs=() bad=0 all=(logic work year firms dates rewards journey)
+  for n in $all; do part $n $n & jobs+=($!); done
+  for j in $jobs; do wait $j || bad=1; done
+  for n in $all; do tail -1 build/$n.log; done
+  return $bad
+}
 app() {
   local jobs=() bad=0
   part use use & jobs+=($!)
@@ -42,7 +50,7 @@ app() {
   return $bad
 }
 gallery() {
-  part g1 gallery "$1" original snow mono tide & part g2 gallery "$1" horizon clay matcha &
+  part g1 gallery "$1" original snow mono tide & part g2 gallery "$1" horizon clay matcha denim &
   part g3 gallery "$1" blossom christmas aurora lavender & part g5 gallery "$1" sizes &
   part g4 gallery "$1" moon citrus melon & part g6 gallery "$1" cobalt cloud &
   part g7 gallery "$1" frost cocoa bubblegum caramel & part g8 gallery "$1" puddle thunder lagoon sandbar & part g9 gallery "$1" ember pine orbit comet &
@@ -69,6 +77,8 @@ case ${1:-logic} in
   worlds) part worlds worlds "$2" ${3:-} ;;
   setup) setup "$2" ;;
   settings) part settings settings "$2" --start 10m; cat build/settings.log ;;
+  breaks) part breaks breaks ${2:-}; cat build/breaks.log ;;
+  briefs) part briefs briefs; cat build/briefs.log ;;
   hands) hands "$2" ;;
   moves) moves "$2" ;;
   gallery) gallery "$2"; wait ;;
@@ -76,5 +86,5 @@ case ${1:-logic} in
   themes) part themes themes "$PWD/build/themes.json" ;;
   # The app goes last, because it times things.
   all) setup "$2" & hands "$2" & moves "$2" & gallery "$2"; bad=0; logic || bad=1; wait; app || bad=1; exit $bad ;;
-  *) sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 1 ;;
+  *) sed -n '2,25s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac

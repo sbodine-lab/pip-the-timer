@@ -6,6 +6,8 @@ struct Found {
     /// The part of the picture there is something on, as parts of its size.
     var body = CGRect(x: 0, y: 0, width: 1, height: 1)
     var line: String?, link: URL?
+    /// Who said so, where the address would say less.
+    var from: String?
     /// Far away, so whatever stands in front of it is tapped first.
     var behind = false
     /// Rocks instead of hopping.
@@ -16,9 +18,9 @@ struct Found {
 
 extension World {
     /// What sails by where the boat would. None of these are the boat itself.
-    var boat: String? { switch self { case .puddles: "paperboat"; case .camp: "canoe"; case .clouds: "aerostat-b"; case .moon: "rover0"; default: nil } }
+    var boat: String? { switch self { case .puddles: "paperboat"; case .camp: "canoe"; case .clouds: "aerostat-b"; case .moon: "rover0"; case .chicago: "tourboat"; default: nil } }
     /// These light up what is around them at night.
-    var glows: Bool { [.lights, .sweets, .camp, .moon, .mushroom, .railway].contains(self) }
+    var glows: Bool { city != nil || [.lights, .sweets, .camp, .moon, .mushroom, .railway].contains(self) }
 }
 
 /// What the month brings to the island: its ground and shore, the things around it, the sky and the air.
@@ -62,6 +64,7 @@ extension TownScene {
     private var station: CGFloat { land.minX + max(1.7, land.width * 0.2) }
     /// Along the front, no trees where something else goes.
     func taken(_ x: CGFloat) -> Bool {
+        if !visitors.news.isEmpty { return true }
         if weather.world == .railway, abs(x - station) < 1.5 { return true }
         return visitors.small?.front == true && abs(x - front.x) < 1.2
     }
@@ -117,13 +120,37 @@ extension TownScene {
     /// Puts up a picture with its shadow, and it hops when tapped. Nothing at all while there is no such picture.
     @discardableResult
     func put(_ name: String, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat = -0.1, _ k: CGFloat = 1, shade: CGFloat = 0.6, line: String? = nil) -> CALayer? {
-        guard TownArt.image(name, weather) != nil else { return nil }
+        let part = weather.seen(name)
+        guard part > 0, TownArt.image(name, weather) != nil else { return nil }
         if shade > 0 { shadow(x, y, shade * k, z: z) }
         let l = stand(name, x, y, z, scale: k)
         world.addSublayer(l)
+        if part < 1 { l.mask = Self.half(l.bounds, TownArt.extent(name, weather), part); l.zPosition += 0.1; if weather.world?.plots.contains(name) == true { world.addSublayer(stand("site", x, y, z, scale: k)) } }
         found.append(Found(layer: l, body: TownArt.extent(name, weather), line: line))
         return l
     }
+    /// Only the lower part of something that is still going up.
+    static func half(_ b: CGRect, _ e: CGRect, _ part: Double) -> CALayer {
+        let m = CALayer()
+        m.backgroundColor = NSColor.black.cgColor
+        m.frame = CGRect(x: 0, y: 0, width: b.width, height: b.height * (e.minY + e.height * CGFloat(0.12 + 0.88 * part)))
+        return m
+    }
+    /// The things a place is known for that have plots of their own, in blocks to the left of the town.
+    func makeWorks() {
+        guard let w = weather.world else { return }
+        let high = rows
+        for (n, name) in w.plots.enumerated() {
+            let at = Self.officeSpot(n, high: high), line = w.works.first { $0.art.contains(name) }?.name
+            if let l = put(name, at.x, at.y, 0, 1, shade: 1.25, line: line), name == w.landmark, weather.seen(name) == 1 { landmark = (l, name) }
+        }
+    }
+    /// How many of those plots are taken or about to be, and after them come the offices.
+    var plotted: Int {
+        guard let w = weather.world, !w.plots.isEmpty else { return 0 }
+        return w.plots.filter { weather.seen($0) > 0 }.count
+    }
+    var firstOffice: Int { (weather.world?.plots.isEmpty ?? true) ? 0 : 8 }
     func hover(_ l: CALayer, _ much: CGFloat, _ seconds: Double, ahead: Double = 0) {
         let y = l.position.y
         move(l, "position.y", [y, y + much, y], seconds, ahead: ahead)
@@ -159,6 +186,7 @@ extension TownScene {
         let free = !(weather.holiday.map { !$0.pieces.isEmpty } ?? false), name = w.landmark
         var big: CALayer?
         switch w {
+        case .campus: break // on plots of its own
         case .puddles:
             big = put(name, land.minX - 1.1 - 1.3 * k, y - 0.5, -0.5, k, shade: 0)
             big.map { hover($0, 3, 5) }
@@ -173,7 +201,7 @@ extension TownScene {
             if w.glows { w == .railway ? warm(station, land.minY - 0.3, 4.4, 2.6, z: 0.6) : warm(left, y, 4.4, w == .camp ? 2.2 : 3.4, z: w == .camp ? 0.3 : 1, w == .camp ? 1.7 : 3.4) }
         }
         // Whoever has not got a boat yet sees what this world sends by.
-        if let b = w.boat, w != .moon, !has("boat") { sail(b) }
+        if let b = w.boat, w != .moon, !has("boat"), weather.seen(b) == 1 { sail(b) }
         func sides(_ one: String, _ two: String? = nil) { if free { put(one, right, y, -0.1, small); if let two { put(two, right, corner, -0.1, small) } } }
         /// Out on the water, going a little to and fro.
         func afloat(_ name: String, _ x: CGFloat, _ y: CGFloat, _ k: CGFloat, _ n: Double) {
@@ -194,7 +222,7 @@ extension TownScene {
             if free, let l = put("kite", right, y, 1.5, small, shade: 0) { fly(kite: l, from: CGPoint(x: right, y: y)) }
             if let l = put("aerostat-c", land.minX + land.width * 0.12, land.maxY + 2.6, 1.0, 0.7 * far, shade: 0) { hover(l, 10, 13) }
         case .beach: sides("parasol", "surfboards")
-        case .camp: sides("tent", "tent-b"); smoke(left, y, 0.9)
+        case .camp: sides("tent", "tent-b"); if weather.seen(name) == 1 { smoke(left, y, 0.9) }
         case .moon:
             for (x, y, k) in [(land.minX - 0.5, land.maxY + 3.3, 0.75), (land.maxX + 2.6, land.minY - 2.9, 1.2), (land.minX - 2.3, land.minY - 1.1, 0.8), (land.minX + land.width * 0.5, land.minY - 5.2, 1.0), (land.maxX - 0.4, land.maxY + 4.6, 0.8)] as [(CGFloat, CGFloat, CGFloat)] {
                 guard TownArt.image("crater", weather) != nil else { break }
@@ -203,12 +231,32 @@ extension TownScene {
                 c.zPosition = under - 725
                 world.addSublayer(c)
             }
-            if !has("isle"), let l = put("dish", land.midX + land.width * 0.13, land.maxY + 3.9, -0.5, 0.95, shade: 0) { l.zPosition = Self.depth(land.midX, land.maxY + 3.9) }
+            if !has("isle") || weather.seen("dish") < 1, let l = put("dish", land.midX + land.width * 0.13, land.maxY + 3.9, -0.5, 0.95, shade: 0) { l.zPosition = Self.depth(land.midX, land.maxY + 3.9) }
         case .orchard: sides("crates", "hay"); put("tractor", left, land.minY + 0.7, -0.1, 0.85)
         case .mushroom: sides("hedgehog", "stump")
-        case .railway: train()
+        case .railway: if weather.seen("loco0") > 0 { train() }
+        case .chicago: sides("hotdog")
+        case .losangeles: sides("tacotruck", "lifeguard")
+        case .newyork:
+            sides("bigscreen", "pretzel")
+            // What everybody talks about, up on the big screen.
+            if let s = found.last(where: { ($0.layer.contents as AnyObject?) === TownArt.image("bigscreen", weather) as AnyObject? })?.layer { write(visitors.news.first?.line ?? "Hello, New York", on: s, "bigscreen", lines: 6, ink: NSColor(srgbRed: 1, green: 0.93, blue: 0.72, alpha: 1)) }
+        case .nashville: sides("honkytonk", "boot")
+        case .sanfrancisco: sides("cablecar", "houses")
+        case .campus: break
         case .christmas: break
         }
+    }
+    /// The city itself, far across the water.
+    func skyline() {
+        guard let w = weather.world, World.spots.contains(w), case let part = weather.seen("skyline-" + w.rawValue), part > 0, let i = TownArt.image("skyline-" + w.rawValue, weather) else { return }
+        let l = CALayer(), side = bounds.width * 1.02, e = TownArt.extent("skyline-" + w.rawValue, weather)
+        l.contents = i; l.minificationFilter = .trilinear
+        l.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        l.anchorPoint = CGPoint(x: 0.5, y: e.minY)
+        l.position = CGPoint(x: bounds.midX, y: bounds.height * 0.60)
+        if part < 1 { l.mask = Self.half(l.bounds, e, part) }
+        back.addSublayer(l)
     }
 
     /// Crosses the water in front, over and over.
@@ -307,7 +355,8 @@ extension TownScene {
             let o = side * 0.105 * k, rail = CGPath(roundedRect: r.insetBy(dx: o, dy: o), cornerWidth: round - o, cornerHeight: round - o, transform: nil)
             draw(rail.copy(strokingWithWidth: 0.035, lineCap: .butt, lineJoin: .round, miterLimit: 1), weather.dark ? 0x8E8CAB : 0x8A8C98, -689)
         }
-        guard TownArt.image("loco3", weather) != nil, TownArt.image("wagon3", weather) != nil else { return }
+        // The track is there first.
+        guard weather.seen("loco0") == 1, TownArt.image("loco3", weather) != nil, TownArt.image("wagon3", weather) != nil else { return }
         // Around to the left as seen from above, from the middle of the front.
         var way: [(at: CGPoint, far: CGFloat, turn: Int)] = [(CGPoint(x: r.midX, y: r.minY), 0, 0)]
         func to(_ p: CGPoint, _ turn: Int) { let last = way.last!; way.append((p, last.far + hypot(p.x - last.at.x, p.y - last.at.y), turn)) }

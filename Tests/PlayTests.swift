@@ -46,7 +46,7 @@ private func fromBefore() {
         check(Set(old.keys).subtracting(settings).subtracting(Backups.keys), [], "\(v): all of it is in the backups")
     }
     // The three old choices for the holidays, and a Christmas without the hat.
-    for (n, want) in [(0, WorldChoice.year), (1, .christmas), (2, .plain)] { var old = older("8.3"); old["holiday"] = n; check(Game(defaults: shelf(old), calendar: ny).worldChoice, want, "holidays \(n) from before") }
+    for (n, want) in [(0, true), (1, true), (2, false)] { var old = older("8.3"); old["holiday"] = n; check(Game(defaults: shelf(old), calendar: ny).holidays, want, "holidays \(n) from before") }
     var bare = older("8.3"); bare["holiday.now"] = "christmas"; bare["pip.noSanta"] = true
     let b = Game(defaults: shelf(bare), calendar: ny); b.now = { at(2026, 12, 25) }; b.turnSeason(); check(b.wearing.contains("santa"), false, "no hat stays no hat"); check(b.wearing.contains("straw"), true, "and the one he chose stays on")
     // Back to 9.0 for a while, and here again: it knows nothing of what is new, and what it kept meanwhile is his.
@@ -129,7 +129,7 @@ private func clocks() {
 
 /// Every day from Christmas 2026 to February 2029, played: something is new on each of them, and nothing goes wrong on the way.
 private func everyDay() {
-    let g = Game(defaults: shelf(["holiday": 0]), calendar: .current), c = Calendar.current; var d = at(2026, 12, 25, 9, 0, c), last: (Daily, String, World?)?, same: [String] = [], n = 0, worlds = Set<World>(), wore = Set<String>()
+    let g = Game(defaults: shelf(["holiday": 0]), calendar: .current), c = Calendar.current; var d = at(2026, 12, 25, 9, 0, c), last: (Daily, String, World?)?, same: [String] = [], n = 0, worlds = Set<World>(), wore = Set<String>(), moved = false
     g.now = { d }; g.onBuilt = { [unowned g] in g.remember($0.at) }
     while d < at(2029, 2, 1, 9, 0, c) {
         let v = g.visitors, now = (v.small!, v.guests[0].guest.id, g.world); g.turnSeason()
@@ -137,13 +137,13 @@ private func everyDay() {
         if let last {
             if last.0 == now.0 { same.append("small \(d)") }
             if (last.1 != now.1) != (p.weekday == 2) { same.append("guest \(d)") }
-            if (last.2 != now.2) != (p.day == 1 && p.month != 1 || p.day == 2 && p.month == 1) { same.append("world \(d)") }
+            if last.2 != now.2, !moved { same.append("world \(d)") }
         }
         if g.weather.world != now.2 || g.hello.isEmpty { same.append("weather \(d)") }
-        if n % 9 == 0 { _ = g.finish(worked: 1500); g.got = [] }
+        moved = false; if n % 9 == 0 { for _ in 0..<3 { _ = g.finish(worked: 1500) }; g.got = [] }; if g.progress.done { moved = g.move(to: g.ahead[0]) }
         if let w = now.2 { worlds.insert(w) }; wore.formUnion(g.wearing); last = now; n += 1; d = c.date(byAdding: .day, value: 1, to: d)!
     }
-    check(same, [], "something new every day, every Monday and every month"); check(n, 769, "all \(n) days"); check(worlds.count, 12, "every world"); check(Set(g.worldsKept), worlds, "each of them kept"); check(g.guestsMet.count, 26, "every guest met"); check(Set(Gift.worlds + Gift.holidays).isSubset(of: Set(g.have)), true, "and what each of them brings")
+    check(same, [], "something new every day, every Monday and every month"); check(n, 769, "all \(n) days"); check(worlds, Set(World.route), "every place on the way"); check(g.guestsMet.count, 26, "every guest met"); check(Set(World.route.compactMap(\.outfit) + Gift.holidays).isSubset(of: Set(g.have)), true, "and what each of them brings")
     // Something for the eye on every one of those days, whatever the hour: what only comes at night or by day is there for part of it.
     for one in Daily.all { check([9, 13, 23].contains { one.here(Weather(at(2027, 5, 5, $0, 0, c), world: .clouds)) }, true, "\(one.id) comes at some hour") }
     // February 29 comes in 2028, and a town begun on it is a year old in the others too.
@@ -153,9 +153,9 @@ private func everyDay() {
 private func cards() {
     let g = Game(defaults: shelf(["holiday": 0]), calendar: .current), c = Calendar.current; var t = at(2027, 1, 31, 20, 0, c); g.now = { t }; _ = g.newPostcard(); _ = g.finish(worked: 1500)
     t = at(2027, 2, 1, 1, 30, c); _ = g.finish(worked: 1500); t = at(2027, 2, 1, 9, 0, c); let card = g.newPostcard()
-    check(card?.month, "2027-01", "half past one belongs to January"); check(card?.weather.world, .lights, "and so does the world on its card"); check(card?.weather.light, .night, "in the light it had")
+    check(card?.month, "2027-01", "half past one belongs to January"); check(card?.weather.world, .campus, "and so does the place on its card"); check(card?.weather.light, .night, "in the light it had")
     t = at(2027, 12, 31, 23, 0, c); _ = g.newPostcard(); _ = g.finish(worked: 1500); t = at(2028, 1, 1, 0, 40, c); _ = g.finish(worked: 1500); t = at(2028, 1, 2, 9, 0, c); let year = g.newPostcard()
-    check([year?.title, year?.year], ["December", "2027"], "and New Year's night to December"); check(year?.sessions, 2, "both"); check(year?.weather.newYear, true, "with its fireworks")
+    check([year?.title, year?.year], ["December", "2027"], "and New Year's night to December"); check(year?.sessions, 2, "both"); check(year?.weather.holiday, .newYear, "with its fireworks")
 }
 
 /// Nothing, one, thousands, and names nobody expected.
@@ -168,7 +168,7 @@ private func oddOnes() {
     let d = shelf(["game.sessions": past, "game.best": 6000, "game.goals": goals]), g = Game(defaults: d, calendar: ny); g.now = { Date(timeIntervalSince1970: start + 6000 * 6 * 3600) }
     took("a session after 6000", 700) { _ = g.finish(worked: 1500) }
     took("the next", 500) { _ = g.finish(worked: 1500) }
-    took("a week, a card and what is near", 500) { _ = g.week; _ = g.postcardNow; _ = g.soon(); _ = g.record(g.sessions.last!) }
+    took("a week, a card and what is near", 500) { _ = g.week; _ = g.postcardNow; _ = g.presentIn; _ = g.record(g.sessions.last!) }
     let size = try! PropertyListSerialization.data(fromPropertyList: d.persistentDomain(forName: place)!, format: .binary, options: 0).count; print("  6000 sessions are \(size / 1024) KB"); check(size < 1_200_000, true, "small enough to save each time")
     var t: TownScene?; let things = g.town; check(things.count, 6002 + g.goals.count, "all of it stands")
     took("the first look at a town of \(things.count)", 6000) { t = TownScene(things, best: g.best, size: NSSize(width: 416, height: 420), pip: nil, rising: nil) }; check(t?.buildings.count, things.count, "every one")
@@ -193,16 +193,13 @@ func playing(_ d: AppDelegate) {
     func says(_ s: String) -> Bool { all(NSTextField.self, t.window?.contentView).contains { $0.stringValue == s } }
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("playing-\(UUID().uuidString)"), copies = Backups(defaults: d.defaults, folder: folder); defer { try? FileManager.default.removeItem(at: folder) }
     d.model.reset(); for k in Backups.keys { d.defaults.removeObject(forKey: k) }; g.load(); g.now = { at(2027, 1, 28, 10, 0, c) }; d.clockChanged()
-    for _ in 0..<3 { _ = g.finish(worked: 1500) }; g.got = []; g.came = false; check(copies.keep("2027-01-28"), true, "a copy")
+    for _ in 0..<3 { _ = g.finish(worked: 1500) }; g.got = []; g.cast = nil; g.came = false; g.raised = nil; check(copies.keep("2027-01-28"), true, "a copy")
     // Removed, gone back to the copy, and then Undo: it is there once.
     t.show(takeFocus: false); let s = g.sessions[1]; let street = all(StreetView.self, t.window?.contentView).first; street?.onRemove(s); check(g.sessions.count, 2, "taken away in Today"); check(says("Removed"), true, "and it can be undone")
     d.settings.show(takeFocus: false); d.thoughts.hold("Call the bank"); d.defaults.set(true, forKey: "askedFocus")
     check(copies.restore(copies.all[0]), true, "the copy"); d.reload(); check(g.sessions.count, 3, "all three"); check(says("Removed"), false, "nothing left to undo"); t.putBack(); check(g.sessions.count, 3, "and Undo gives nothing twice"); check(d.thoughts.waiting.map(\.text), ["Call the bank"], "the thought is still held"); d.thoughts.clearAll()
     // In the middle of one with something to finish: the timer goes on, and it counts once, for what is there now.
     d.startTimer(1500, remember: false, aim: "Outline the essay"); check(copies.restore(copies.all[0]), true, "again, in the middle"); d.reload(); check(d.model.running, true, "the timer runs on"); check(d.aims.now?.text, "Outline the essay", "for the same thing"); d.resetTimer(); check(g.sessions.count, 3, "too short to count")
-    // Two windows that show the same thing.
-    let worlds = { all(NSPopUpButton.self, d.settings.window?.contentView).first { $0.accessibilityLabel() == "World" }?.titleOfSelectedItem }
-    d.settings.show(takeFocus: false); check(worlds(), "Changes with the year", "the World row"); d.setWorld(.plain); check(worlds(), "Plain", "follows the town's menu"); d.setWorld(.year); d.settings.window?.close()
     // Left open over the end of a month: the card comes in the morning, and the new world with it.
     t.show(takeFocus: false); t.card.map { _ in all(BubbleButton.self, t.window?.contentView).first { $0.title == "Done" }?.fire() }; check(t.card == nil, true, "an ordinary page"); g.now = { at(2027, 2, 1, 3, 59, c) }; d.newDay(); check(t.card == nil, true, "not before four"); g.now = { at(2027, 2, 1, 4, 0, c).addingTimeInterval(5) }; d.newDay()
     check(t.card?.month, "2027-01", "January's card by itself"); check(g.newPostcard() == nil, true, "once")
@@ -210,7 +207,7 @@ func playing(_ d: AppDelegate) {
     // Every day after that, open all the time and never started again.
     t.open(.town); var stale: [String] = [], day = at(2027, 2, 2, 4, 0, c), n = 0
     func town() -> TownScene? { all(TownScene.self, t.window?.contentView).last }
-    while n < 60 { let four = day.addingTimeInterval(5); g.now = { four }; d.newDay(); if town()?.visitors.small != Daily.on(day) || town()?.visitors.guests.first?.guest != Guest.now(day) || town()?.weather.world != World.on(day) { stale.append("\(day)") }; day = c.date(byAdding: .day, value: 1, to: day)!; n += 1 }
+    while n < 60 { let four = day.addingTimeInterval(5); g.now = { four }; d.newDay(); if town()?.visitors.small != Daily.on(day) || town()?.visitors.guests.first?.guest != Guest.now(day) { stale.append("\(day)") }; day = c.date(byAdding: .day, value: 1, to: day)!; n += 1 }
     check(stale, [], "sixty days with the window open"); let was = town(); d.newDay(); check(town() === was, true, "and nothing is drawn again for nothing")
     // It gets dark over an open town.
     let sun = Weather.clock; defer { Weather.clock = sun }; for (h, light) in [(13, Weather.Light.day), (23, .night)] { Weather.clock = { at(2027, 4, 2, h, 0, c) }; d.newDay(); check(town()?.weather.light, light, "the light at \(h)") }

@@ -12,6 +12,8 @@ struct Moment: Equatable {
         case banner
     }
     let id: String, topic: Topic, date: Date, line: String, link: URL, look: Look
+    /// For a night everybody watches: what stands in the town for it.
+    var scene: Scene?
 }
 
 /// The days themselves. Some come around by rule and never run out. The others were copied from the official calendars
@@ -22,6 +24,16 @@ enum Moments {
     static let fed = ["2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09", "2027-07-28", "2027-09-15", "2027-11-17", "2028-01-26"]
     static let jobs = ["2027-01-08", "2027-02-05", "2027-03-05", "2027-04-02", "2027-05-07", "2027-06-04", "2027-07-02", "2027-08-06", "2027-09-03", "2027-10-08", "2027-11-05", "2027-12-03"]
     static let prices = ["2027-01-13", "2027-02-11", "2027-03-10", "2027-04-13", "2027-05-12", "2027-06-10", "2027-07-14", "2027-08-11", "2027-09-14", "2027-10-14", "2027-11-10", "2027-12-10"]
+
+    // Checked on December 28, 2026. The Emmys have no date for 2027 yet.
+    /// The big nights: the day, what is on, where it says so, and what stands in the town.
+    static let nights: [(day: String, id: String, line: String, link: String, scene: Scene)] = [
+        ("2027-01-10", "globes", "The Golden Globes are tonight.", "https://goldenglobes.com/", .premiere),
+        ("2027-02-07", "grammys", "The Grammys are tonight.", "https://www.grammy.com/news/2027-grammys-show-air-date-nominations-announced/", .concert),
+        ("2027-02-14", "superbowl", "The Super Bowl is today.", "https://www.nfl.com/news/super-bowl-lxi-event-info-overview", .trophy),
+        ("2027-03-14", "oscars", "The Oscars are tonight.", "https://press.oscars.org/news/academy-and-abc-announce-show-dates-99th-and-100th-oscarsr", .premiere),
+        ("2028-03-05", "oscars", "The Oscars are tonight.", "https://press.oscars.org/news/academy-and-abc-announce-show-dates-99th-and-100th-oscarsr", .premiere),
+    ]
 
     private static let washington = TimeZone(identifier: "America/New_York")!
     private static func calendar(_ zone: TimeZone) -> Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = zone; return c }
@@ -48,6 +60,11 @@ enum Moments {
         if topics.contains(.politics) {
             if let n = congress(y, m, d) { return moment("congress", .politics, noon, "The \(ordinal(n)) Congress begins today.", "https://history.house.gov/Institution/Session-Dates/All/", .bunting) }
             if isElection(y, m, d) { return moment("election", .politics, noon, y % 2 == 0 ? "It's Election Day." : "It's Election Day in some states.", "https://www.usa.gov/when-to-vote", .bunting) }
+        }
+        if topics.contains(.culture) || topics.contains(.sports), let n = nights.first(where: { $0.day == String(format: "%04d-%02d-%02d", y, m, d) }), topics.contains(.culture) || n.scene == .trophy {
+            var night = moment(n.id, n.scene == .trophy ? .sports : .culture, noon, n.line, n.link, .banner)
+            night.scene = n.scene
+            return night
         }
         guard topics.contains(.business) else { return nil }
         if let at = said(fed, 14, 0) { return moment("fed", .business, at, "The Fed decides on interest rates today.", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", .lights) }

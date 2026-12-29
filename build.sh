@@ -2,7 +2,11 @@
 # Builds "Pip the Timer.app" next to this script. Needs only Apple's Command Line Tools.
 set -e
 cd "${0:A:h}"
-app="build/Pip the Timer.app"
+name="Pip the Timer" id=local.simpletimer
+# "./build.sh lab" is a copy to try things in next to the one in use: it has a name, settings and backups of its own,
+# so it never closes the other one or touches what is saved there.
+[[ $1 == lab ]] && name="Pip Lab" id=local.simpletimer.lab
+app="build/$name.app"
 # The version is the first line of CHANGELOG.md, and the build number goes up with each one (four early ones are not in there).
 version=$(sed -n '1s/^# //p' CHANGELOG.md) build=$(($(grep -c '^# ' CHANGELOG.md) + 4))
 rm -rf "$app"
@@ -27,11 +31,11 @@ cat > "$app/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>Pip the Timer</string>
-<key>CFBundleDisplayName</key><string>Pip the Timer</string>
+<key>CFBundleName</key><string>$name</string>
+<key>CFBundleDisplayName</key><string>$name</string>
 <key>CFBundleExecutable</key><string>PipTheTimer</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
-<key>CFBundleIdentifier</key><string>com.sbodinelab.pipthetimer</string>
+<key>CFBundleIdentifier</key><string>$id</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$build</string>
@@ -43,5 +47,5 @@ cat > "$app/Contents/Info.plist" <<P
 <key>NSAppleEventsUsageDescription</key><string>Pip reads tab addresses to spot distractions and show your reminder on blocked sites. The addresses stay on this Mac.</string>
 </dict></plist>
 P
-codesign --force --sign - --entitlements Store.entitlements "$app"
+codesign --force --sign - "$app"
 echo "Built $PWD/$app"

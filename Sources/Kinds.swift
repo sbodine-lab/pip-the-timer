@@ -27,26 +27,41 @@ struct Kind {
             political science, poli sci, social studies, english, gre, gmat, ged, gcse, gcses, a levels, college apps, college applications, school applications, scholarship, scholarships, extra credit, summer school, night school,
             physics, chemistry, chem, orgo, ochem, biochem, biology, astronomy, geology, lab report, lab reports, essay, essays, thesis, term paper, lsat, mcat, anatomy, physiology, spanish, french, german, latin, grading, tutoring, office hours, test prep
             """, maybe: "course, courses, final, test, tests, practice, notes, chapter, chapters, review, revise, revision, history, stats, sat, sats, act, ap, campus, uni, student, exercises, problems, science, bio, learning, learn, module, modules, tutorial, tutorials, degree"),
+        Kind("Exams", "hall", or: "courthouse", """
+            exam, exams, final exam, final exams, midterm, midterms, finals, finals week, quiz, quizzes, practice test, practice exam, practice exams, study guide, study guides, flashcards, anki, test prep, exam prep, cramming, all nighter
+            """, maybe: "final, test, tests, review, revise, revision, cram"),
         Kind("Work", "tower", broad: true, """
             office, meeting, meetings, standup, inbox, client, clients, consulting, okrs, kpis, day job, home office, performance review, performance reviews, one on one, one on ones, status report, quarterly report, weekly report, project management, product management
             """, maybe: """
             work, job, email, emails, slides, deck, decks, presentation, presentations, report, reports, memo, memos, admin, boss, manager, shift, operations, ops, hr, logistics, corporate, calls, call, planning, weekly review, strategy, spreadsheet, spreadsheets, reporting
             """),
+        Kind("Email", "post", """
+            inbox, inbox zero, correspondence, mail merge, paperwork, email triage, thank you notes, thank you note, follow up emails
+            """, maybe: "email, emails, mail, messages, replies, admin, letters, letter, forms, form, filing"),
+        Kind("Consulting", "skyscraper", """
+            consulting, consultant, consultancy, management consulting, strategy consulting, client deliverable, client deliverables, client deck, steering committee, mckinsey, bain, bcg
+            """, maybe: "deliverable, deliverables, engagement, workstream, synergy"),
         Kind("Job search", "hall", or: "lighthouse", """
             job search, job hunt, job hunting, recruiting, recruitment, job application, job applications, internship, internships, internship search, applying, resume, resumes, cv, cover letter, cover letters,
             interview, interviews, interviewing, interview prep, mock interview, mock interviews, case interview, case interviews, case prep, networking, technicals, linkedin, superday, superdays,
             cold email, cold emails, cold emailing, coffee chat, coffee chats, hirevue, career fair, career change
             """, maybe: "ib, application, applications, career, careers, jobs, offer, offers, hiring, banking"),
+        Kind("Startup", "launchpad", """
+            startup, startups, fundraising, pitch deck, pitch decks, founder, founders, cofounder, mvp, y combinator, demo day, product launch, entrepreneurship, investor update, investor updates, user interviews, go to market
+            """, maybe: "founding, traction, seed round, venture"),
         Kind("Business", "shop", """
             business, startup, startups, marketing, sales, ecommerce, etsy, shopify, freelance, freelancing, entrepreneurship, small business, social media, seo, fundraising, pitch deck, pitch decks, business plan,
             customers, customer service, customer support, inventory, product launch, mba, business school, side business, dropshipping, market research, case study, case studies, instagram page
             """, maybe: "store, shop, product, products, pitch, launch, orders, company, brand, ads, leads, retail, growth, content, shipping, customer, market, commerce, supply chain"),
         Kind("Side project", "cabin", broad: true, "side project, side projects, side hustle, side gig, passion project, hobby, hobbies", maybe: "project, projects, idea, ideas, tinkering, experiment, experiments, side"),
-        Kind("Coding", "lab", """
+        Kind("Coding", "lab", or: "launchpad", """
             coding, code, programming, leetcode, hackerrank, software, software engineering, software development, developer, web dev, web development, app development, app dev, ios, android, python, javascript, typescript, java, sql, html, css, c++, c#,
             github, data science, data analysis, data engineering, data structures, machine learning, deep learning, algorithms, pull request, pull requests, debugging, debug, backend, frontend, full stack, devops, cybersecurity, cyber security,
             comp sci, computer science, hackathon, coding bootcamp, game dev, game development, game design, unit tests, refactor, refactoring, system design, system architecture, docker, kubernetes, open source, side app, information technology
             """, maybe: "dev, app, apps, website, site, bug, bugs, api, deploy, cs, ai, ml, data, react, rust, swift, tech, computer, computers, scripts, hacking, program, server, servers"),
+        Kind("Journalism", "press", """
+            journalism, newsroom, newspaper, student paper, press release, press releases, fact checking, broadcast, broadcasting, news writing, breaking news, public relations, media relations, op ed, op eds, editorial
+            """, maybe: "news, headline, headlines, column, columns, press, sources, pr, media"),
         Kind("Writing", "lighthouse", """
             writing, essay, essays, novel, novels, blog, blogging, blog post, blog posts, manuscript, screenplay, screenwriting, poetry, poem, poems, journalism, copywriting, short story, short stories, fiction, nonfiction, memoir, nanowrimo,
             newsletter, personal statement, op ed, creative writing, substack, ghostwriting, book proposal, book draft, speechwriting, technical writing, dissertation writing
@@ -56,6 +71,9 @@ struct Kind {
             design, designing, graphic design, web design, ui design, ux design, product design, interior design, ux, ui, figma, illustration, illustrating, drawing, painting, sketching, art, art history, photography, photoshop, animation, animating,
             architecture, fashion, fashion design, typography, creative, calligraphy, watercolor, watercolour, logo, logos, branding, 3d modeling, procreate, comics, digital art, photo editing, storyboard, storyboards
             """, maybe: "draw, paint, sketch, sketches, photo, photos, artwork, mockup, mockups, wireframe, wireframes, poster, posters, portfolio, designs, comic, gallery, creativity, visual, visuals"),
+        Kind("Video", "cinema", """
+            video editing, youtube, tiktok, vlog, vlogging, film editing, filmmaking, short film, short films, cinematography, documentary, premiere pro, davinci resolve, final cut, motion graphics, content creation, screen recording, film school, film studies, cinema
+            """, maybe: "video, videos, film, films, movie, movies, footage, reel, reels, filming"),
         Kind("Music", "studio", """
             music, guitar, piano, violin, viola, cello, drums, drumming, bass guitar, saxophone, sax, trumpet, clarinet, flute, trombone, ukulele, banjo, harp, singing, vocals, songwriting, choir, orchestra, marching band, music theory, ear training,
             ableton, garageband, music production, dj, djing, recital, band practice, composing, jazz, karaoke, podcast, podcasting, voiceover, video editing, youtube, tiktok, vlog, vlogging, film editing
@@ -83,13 +101,19 @@ struct Kind {
             medicine, medical, mcat, usmle, anatomy, physiology, pharmacology, pharmacy, nursing, nursing school, nclex, nurse, med school, medical school, premed, patients, patient notes, clinical, clinicals, clinic, residency, surgery, cardiology, pathology,
             radiology, dentistry, dental, dental school, veterinary, vet school, physical therapy, occupational therapy, speech therapy, hospital, healthcare, health care, emt, public health, epidemiology, immunology, microbiology, step 1, step 2, charting, psychiatry, pediatrics
             """, maybe: "doctor, charts, rounds, patient, vet, health, therapy, ward, caregiving, wards, med, meds"),
-        Kind("Teaching", "school", or: "hall", """
+        Kind("Teaching", "school", or: "theater", """
             teaching, lesson plan, lesson plans, lesson planning, grading, tutoring, curriculum, office hours, teacher, homeschool, homeschooling, mentoring, classroom, report cards, preschool, kindergarten, student papers, student essays
             """, maybe: "lesson, lessons, grade, grades, students, mentor, marking, teach, tutor, workshops"),
+        Kind("Travel", "airport", """
+            travel planning, trip planning, plan a trip, packing list, study abroad, road trip, honeymoon, passport, flight school, travel blog
+            """, maybe: "travel, trip, trips, vacation, holiday, itinerary, visa, abroad, flight, flights, hotel, hotels, packing"),
         Kind("Languages", "balloon", """
             language, languages, spanish, french, german, italian, portuguese, mandarin, chinese, cantonese, japanese, korean, arabic, hebrew, hindi, urdu, russian, ukrainian, turkish, greek, latin, dutch, swedish, norwegian, danish, finnish, czech, hungarian,
             vietnamese, indonesian, tagalog, swahili, persian, farsi, welsh, duolingo, toefl, ielts, esl, kanji, jlpt, vocab, vocabulary, sign language, asl, translation, translating, language learning, linguistics, trip planning, travel planning
             """, maybe: "polish, thai, irish, english, travel, trip, trips, vacation, grammar, itinerary, phrases, conversation, visa, abroad, holiday"),
+        Kind("Markets", "exchange", """
+            trading, day trading, stock market, stock pitch, stock pitches, investing, investments, equity research, options trading, portfolio management, stock picking, forex, commodities, macro research, investment club, trading club
+            """, maybe: "markets, stocks, stock, crypto, bitcoin, options, bonds, earnings, economy"),
         Kind("Money", "bank", """
             money, finance, finances, personal finance, budget, budgeting, taxes, tax return, bookkeeping, accounting, accountant, invoices, invoicing, payroll, investment banking, ibanking, ib recruiting, banking, private equity, hedge fund, venture capital, investing,
             investments, stock market, real estate, mortgage, cfa, cpa, financial model, financial modeling, lbo, dcf, valuation, m&a, insurance, actuarial, audit, expense report, expense reports, economics club, finance club
@@ -102,6 +126,9 @@ struct Kind {
         Kind("Cooking", "cafe", """
             cooking, baking, recipe, recipes, meal prep, meal planning, barista, pastry, sourdough, restaurant, catering, kitchen, culinary, culinary school, latte art, food blog, bartending, barbecue, brewing, cake decorating
             """, maybe: "cook, bake, food, meal, meals, dinner, lunch, breakfast, coffee, cafe, bread, cake, menu, wine, tea, chef, bakery"),
+        Kind("Animals", "barn", """
+            animals, pet care, dog training, dog walking, walk the dog, puppy, puppies, kitten, kittens, horses, horse care, stables, livestock, chickens, goats, farm animals, animal shelter, aquarium, fish tank
+            """, maybe: "dog, dogs, cat, cats, pet, pets, horse, vet, birds"),
         Kind("Garden", "greenhouse", """
             garden, gardening, plants, houseplants, botany, landscaping, farm, farming, greenhouse, permaculture, horticulture, lawn, yard work, yardwork, composting, seedlings, environmental science, sustainability, ecology, conservation, beekeeping, floristry, forestry, bonsai,
             agriculture, community garden, bird watching
@@ -114,31 +141,44 @@ struct Kind {
             sports, soccer, football, basketball, baseball, softball, volleyball, tennis, hockey, lacrosse, rugby, cricket, golf, golfing, badminton, pickleball, swimming, swim team, swim practice, track and field, cross country, rowing, wrestling, boxing, martial arts, karate,
             judo, jiu jitsu, bjj, taekwondo, fencing, gymnastics, skiing, snowboarding, skateboarding, surfing, ping pong, table tennis, ultimate frisbee, esports, fantasy football, horse riding, ice skating
             """, maybe: "sport, match, league, athletics, track, crew, coach, coaching, team practice, tournament"),
-        // Never offered, but there for whoever types them.
-        Kind("Science", "lab", """
+        Kind("History", "museum", """
+            history, world history, us history, ancient history, archaeology, anthropology, curator, museum, classics, art museum, history paper, history class
+            """, maybe: "ancient, medieval, artifacts, heritage, museums"),
+        Kind("Volunteering", "firehouse", """
+            volunteering, volunteer, nonprofit, nonprofits, charity, community service, food bank, soup kitchen, fundraiser, mutual aid, firefighter, firefighting, first aid, blood drive, habitat for humanity
+            """, maybe: "donations, neighbors, helping, service, giving"),
+        // Clubs is what used to be called Community.
+        Kind("Science", "lab", or: "greenhouse", """
             physics, chemistry, chem, orgo, ochem, organic chemistry, biochem, biochemistry, biology, astronomy, astrophysics, geology, neuroscience, genetics, lab report, lab reports, lab work, thermodynamics, quantum, quantum mechanics, meteorology, stargazing
             """, maybe: "bio, lab, science, sciences, space, telescope, experiment, experiments, stars"),
-        Kind("Community", "hall", broad: true, """
-            volunteering, volunteer, nonprofit, charity, politics, city council, student government, student council, fraternity, sorority, greek life, church, bible study, bible, scripture, quran, torah, ministry, sunday school, prayer, activism, advocacy, model un, mun,
+        Kind("Clubs", "hall", broad: true, or: "wheel", """
+            politics, city council, student government, student council, fraternity, sorority, greek life, church, bible study, bible, scripture, quran, torah, ministry, sunday school, prayer, activism, advocacy, model un, mun,
             case club, case comp, case competition, consulting club, scouts, board meeting, government, public policy, civics, diplomacy, event planning, hoa, pta
-            """, maybe: "club, clubs, council, committee, board, community, society, association, org, policy, service, event, events, group, team, organization, campaign, leadership, union, faith"),
-        Kind("Games", "castle", "chess, dnd, d&d, dungeons and dragons, board games, board game, gaming, video games, worldbuilding, tabletop, warhammer, sudoku, crosswords, crossword", maybe: "game, games, puzzle, puzzles"),
-        Kind("Calm", "lighthouse", "meditation, meditating, mindfulness, breathing exercises, gratitude journal", maybe: "calm, rest, peace, therapy, quiet"),
+            """, maybe: "club, clubs, community, council, committee, board, community, society, association, org, policy, service, event, events, group, team, organization, campaign, leadership, union, faith"),
+        Kind("Games", "arcade", "chess, speedrun, speedrunning, game night, retro games, dnd, d&d, dungeons and dragons, board games, board game, gaming, video games, worldbuilding, tabletop, warhammer, sudoku, crosswords, crossword", maybe: "game, games, puzzle, puzzles"),
+        Kind("Calm", "teahouse", "meditation, meditating, mindfulness, breathing exercises, breathwork, gratitude journal, quiet time, slow morning", maybe: "calm, rest, peace, therapy, quiet, relax, relaxing, unwind, reflection, tea"),
     ]
 
-    // MARK: Offered in the welcome
+    // MARK: Offered to pick from
 
-    /// The most common dozen, and then the rest.
-    static let common = ["Classes", "Work", "Job search", "Business", "Side project", "Coding", "Writing", "Reading", "Design", "Music", "Fitness", "Home"]
-    static let more = ["Research", "Law", "Medicine", "Teaching", "Languages", "Money", "Making", "Cooking", "Garden", "Performing", "Sports"]
-    /// Everything on offer. Two that share a building never stand next to each other looking the same: the one not taken yet gets its other one.
-    static func offered(besides taken: [Label] = []) -> [Label] {
-        (common + more).compactMap { n in all.first { $0.name == n } }.map { k in
+    /// Everything on offer, in four groups of things that go together.
+    static let groups: [(name: String, kinds: [String])] = [
+        ("Work", ["Work", "Email", "Business", "Startup", "Consulting", "Markets", "Money", "Job search", "Law", "Volunteering"]),
+        ("Study", ["Classes", "Exams", "Research", "Coding", "Science", "Languages", "History", "Medicine", "Teaching", "Clubs"]),
+        ("Create", ["Writing", "Design", "Music", "Video", "Making", "Performing", "Journalism", "Side project"]),
+        ("Life", ["Home", "Reading", "Fitness", "Sports", "Cooking", "Garden", "Animals", "Travel", "Games", "Calm"]),
+    ]
+    /// One group. Two that share a building never stand next to each other looking the same: the one not taken yet gets its other one.
+    static func offered(in group: Int, besides taken: [Label] = []) -> [Label] {
+        var used = Set<String>()
+        return groups[group].kinds.compactMap { n in all.first { $0.name == n } }.map { k in
             if let l = taken.first(where: { $0.name == k.name }) { return l }
-            let free = [k.icon, k.other].compactMap { $0 }.first { i in !taken.contains { $0.icon == i } }
-            return Label(name: k.name, icon: free ?? k.icon)
+            let icon = [k.icon, k.other].compactMap { $0 }.first { i in !used.contains(i) && !taken.contains { $0.icon == i } } ?? k.icon
+            used.insert(icon)
+            return Label(name: k.name, icon: icon)
         }
     }
+    static func offered(besides taken: [Label] = []) -> [Label] { groups.indices.flatMap { offered(in: $0, besides: taken) } }
 
     // MARK: Finding words
 
@@ -208,6 +248,8 @@ struct Kind {
     }
 
     /// What a kind of work someone named is about: every sure word in it, or else the best guess.
+    /// Looking for a job, whatever it is called.
+    static func isSearch(_ name: String) -> Bool { kinds(of: name).contains { all[$0].name == "Job search" } }
     private static func kinds(of name: String) -> Set<Int> {
         if let k = known[name] { return k }
         let words = split(name), sure = Set(hits(words).filter(\.sure).map(\.kind) + words.flatMap { w in look(w).filter(\.sure).map(\.kind) })

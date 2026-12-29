@@ -2,7 +2,7 @@ import Foundation
 
 /// The days of the year worth dressing up for. They come and go by themselves.
 enum Holiday: String, CaseIterable {
-    case birthday, lunar, valentine, easter, july, halloween, harvest, christmas
+    case birthday, lunar, valentine, easter, july, halloween, harvest, christmas, newYear
 
     /// What to say at the top of a fresh day, on the day itself.
     func greeting(_ date: Date, _ calendar: Calendar = .current, years: Int = 1) -> String? {
@@ -15,7 +15,8 @@ enum Holiday: String, CaseIterable {
         case .july: return "Happy Fourth"
         case .halloween: return c.day == 31 ? "Happy Halloween" : nil
         case .harvest: return calendar.component(.weekday, from: date) == 5 ? "Happy Thanksgiving" : nil
-        case .christmas: return c.month == 1 && c.day == 1 ? "Happy New Year" : c.month != 12 ? nil : c.day == 24 ? "It's Christmas Eve" : c.day == 25 ? "Merry Christmas" : c.day == 31 ? "One last push" : nil
+        case .christmas: return c.month != 12 ? nil : c.day == 24 ? "It's Christmas Eve" : c.day == 25 ? "Merry Christmas" : nil
+        case .newYear: return c.month == 1 ? "Happy New Year" : "One last push"
         }
     }
     /// Something only this time of year brings Pip.
@@ -40,7 +41,7 @@ enum Holiday: String, CaseIterable {
         default: return []
         }
     }
-    var fireworks: Bool { [.birthday, .lunar, .july].contains(self) }
+    var fireworks: Bool { [.birthday, .lunar, .july, .newYear].contains(self) }
 
     /// `began` is the first thing ever built. Its birthday gets a party only on a day with nothing else on: a town
     /// founded in December keeps its tree up, and still hears about it (`greeting`).
@@ -48,7 +49,8 @@ enum Holiday: String, CaseIterable {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         guard let y = c.year, let m = c.month, let d = c.day else { return nil }
         switch (m, d) {
-        case (12, _), (1, 1): return .christmas
+        case (12, 1...26): return .christmas // and then it is over, for the tree too
+        case (12, 31), (1, 1): return .newYear
         case (2, 10...14): return .valentine
         case (7, 4) where region == "US": return .july
         case (10, 20...31): return .halloween
@@ -83,26 +85,27 @@ enum Holiday: String, CaseIterable {
 extension Game {
     /// What is laid over the world today.
     var holiday: Holiday? {
-        switch worldChoice {
-        case .plain: return nil
-        case .christmas: return .christmas
-        case .year, .world: return Holiday.on(now(), began: sessions.first?.at)
-        }
+        holidays ? Holiday.on(now(), began: sessions.first?.at) : nil
     }
+    /// It is Christmas. The theme and the alarm that go with it are only there then.
+    var christmas: Bool { Holiday.on(now()) == .christmas }
     /// What to say at the top of a fresh day.
     var greeting: String {
         let date = now()
-        if worldChoice != .plain, let years = Holiday.birthday(date, sessions.first?.at), let g = Holiday.birthday.greeting(date, years: years) { return g }
+        if holidays, let years = Holiday.birthday(date, sessions.first?.at), let g = Holiday.birthday.greeting(date, years: years) { return g }
         if let g = holiday?.greeting(date) { return g }
-        if worldChoice == .year, let w = World.opens(date) { return w.hello }
+        if stops.count > 1, sessions(at: stops.count - 1).isEmpty { return stops.last!.place.hello }
         switch Calendar.current.component(.hour, from: date) { case 4..<12: return "Good morning"; case 12..<17: return "Good afternoon"; default: return "Good evening" }
     }
 }
 
 extension AppDelegate {
-    /// Puts a holiday up or away. What you had on before comes back by itself.
+    /// Puts a holiday up or away. What you had on before comes back by itself, and nothing of Christmas is left once it is over.
     func decorate() {
         game.turnSeason()
         dressPip()
+        guard !game.christmas else { return }
+        if sounds.alarm == .jingle { sounds.alarm = .chime }
+        if view.theme == .christmas { wear(.original) }
     }
 }

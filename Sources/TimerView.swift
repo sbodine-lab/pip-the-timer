@@ -81,7 +81,7 @@ struct Edges: OptionSet {
 
 /// Something Pip asks, in place of the time. The first answer is the main one.
 struct Ask: Equatable {
-    var text: String, yes = "Yes", no = "No", yesTip = "", noTip = "", mood = Mood.wow
+    var text: String, yes = "Yes", no = "No", yesTip = "", noTip = "", mood = Mood.wow, rolls = false
     static func place(_ name: String) -> Ask { Ask(text: name + " for work?", yesTip: "Allow for today", noTip: "Bring my work to the front", mood: .doubt) }
     static let done = Ask(text: "Did you finish?", yes: "Did it", no: "Not yet", yesTip: "Mark this goal as finished", noTip: "See what to do next", mood: .happy)
     static func moveOn(_ minutes: Int) -> Ask { Ask(text: "Time to move on?", yes: "Move on", no: "\(minutes) more", yesTip: "Let it go for now", noTip: "Keep at it for \(minutes) minutes", mood: .wow) }
@@ -271,8 +271,9 @@ final class TimerView: NSView, NSTextFieldDelegate {
     func refresh() {
         let w = bounds.width, h = bounds.height, phase = holding ? .input : model.phase
         let middle = CGPoint(x: w / 2, y: h / 2)
+        background.soft = ending?.rolls == true; stopButton.soft = background.soft
         background.update(theme: theme, model: model, alarmHovered: hovering)
-        let ink = theme.ink(finished: model.rings)
+        let ink = theme.ink(finished: model.rings && !background.soft)
         words.ink = ink
         controls.tint(ink)
         for b in chips + [againButton, noButton] { b?.ink = ink }

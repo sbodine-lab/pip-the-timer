@@ -1,27 +1,48 @@
 <p align="center"><img src="docs/img/pip.webp" width="150" alt="Pip, a round coral ball with two white eyes"></p>
 <h1 align="center">Pip the Timer</h1>
-<p align="center">You write. I’ll keep time.<br><a href="https://sbodine-lab.github.io/pip-the-timer/">Try Pip in your browser</a></p>
+<p align="center">Break’s over. Back we go.<br><a href="https://sbodine-lab.github.io/pip-the-timer/">See it in action</a> · <a href="https://github.com/sbodine-lab/pip-the-timer/releases/latest/download/Pip-the-Timer.zip">Download for Mac</a></p>
 
-A floating timer for macOS 14 and later. The planned Mac App Store version unlocks with a single US$9.99 in-app purchase. No subscription.
+A free, open source Mac timer that floats over your windows, with Pip, who can come get you when a break is over or you drift off.
 
 - **Type it any way you like.** `25`, `1h30`, `until 3pm` or `25 outline the essay`.
-- **Pip can bring you back.** Open YouTube during a timer and he asks if it’s for work. Say no, or don’t answer, and he carries your pointer back to your work. Move the mouse and he lets go. This is off until you turn on “Keep me on task” in Settings.
+- **Pip can bring you back.** Open YouTube during a timer and he asks if it’s for this. Say no, or don’t answer, and he carries your pointer back to your work. Move the mouse and he lets go. This is off until you turn on “Keep me on task” in Settings.
 - **Block the sites that pull you in.** Open one and you see your own reminder instead. Block them whenever the app is open, or only during timers.
 - **Pip saves the news for breaks.** Pick topics and he brings you up to five real headlines, each with its source and a link. There are none until you pick.
-- **Work builds a town.** Finish a session of 10 minutes or more and a building goes up. Longer sessions build bigger ones. The town changes every month, and it’s night there when it’s night for you.
+- **Work builds a town.** Finish a session of 10 minutes or more and a building goes up. Longer sessions build bigger ones. Your town starts in Ann Arbor. Finish it and pick where to go next.
 - **You get presents for finishing your work.** Most have two things in them. Pick one for Pip, and the other turns up again later.
 - **Two extra themes every week.** They change on Monday. Finish a session with one and you keep it.
-- **Pip counts the days to your deadlines.** Type one in, or let him find them in your calendar.
+- **Pip knows what’s due.** Type “essay friday 5pm”, or let him find deadlines in your calendar.
+- **There’s nothing to set up each day.** Pip sets the goal from how you usually work.
+- **Slow days are fine.** Pip looks in, three times at most. Say “Not today” and he stops until tomorrow.
 
 There’s more, but it’s better if you find it yourself. The code gives all of it away.
 
-Pip uses StoreKit to verify purchases. Headlines are optional. Your work, town, blocked sites and calendar stay on your Mac.
+You don’t need an account, and there are no ads or tracking. Pip only goes online for headlines, and only if you pick topics. The news sites see a visit from your Mac, like any other, and nothing else about you. Your work, your town, your sites and your calendar stay on your Mac.
 
-## Mac App Store build
+## Install
 
-The Mac App Store version is in development. Its purchase screen uses StoreKit to check for a one-time unlock. Purchases are not yet available. The existing 10.0 release is separate and uses a different bundle ID.
+You need macOS 14 or newer.
 
-- `./build.sh all` builds the sandboxed universal Mac app for local verification.
+1. [Download it](https://github.com/sbodine-lab/pip-the-timer/releases/latest/download/Pip-the-Timer.zip), open the zip and drag Pip the Timer into Applications.
+2. Open it once. Your Mac will say it can’t check the app. Click Done, not Move to Trash.
+3. In System Settings, open Privacy & Security, scroll down and click Open Anyway. The button is there for about an hour. Your Mac may ask for your password.
+
+The warning is there because Pip the Timer isn’t registered with Apple. That costs money every year, and this is free.
+
+If you had Simple Timer, your town, sessions and settings come along. Open the new app once, then put the old one in the Trash.
+
+## Build it yourself
+
+You need Apple's Command Line Tools (`xcode-select --install`), not Xcode. An app you build yourself opens without the warning.
+
+```
+git clone https://github.com/sbodine-lab/pip-the-timer.git
+cd pip-the-timer
+./build.sh
+open "build/Pip the Timer.app"
+```
+
+- `./build.sh all` makes one app for Apple silicon and Intel.
 - `./test.sh` checks everything that has no window, like reading times.
 - `./test.sh app` opens the app, uses it and presses everything.
 - `./test.sh all <folder>` runs every check and saves a picture of every page and theme. The top of the file lists the rest.
@@ -42,17 +63,19 @@ Pip can also tell when your microphone or camera is on. That’s how he guesses 
 | **The app** | |
 | `App.swift` | Starting up, and what each action does |
 | `Menus.swift`, `HotKeys.swift` | The menu bar, right-click and Dock menus, and the Control-Option shortcuts |
-| `Backups.swift` | The last 14 daily backups in Application Support |
+| `Backups.swift` | A dated copy of the town each day, the last 14, in `~/Library/Application Support/Pip the Timer/Backups` (moved from the old Simple Timer folder on first launch) |
+| `Nudge.swift`, `Comeback.swift` | When Pip looks in on a slow day, and how he gets you after a break |
 | **The timer** | |
 | `TimerModel.swift` | Counting, saving and restoring |
 | `Understand.swift` | Reads typed times such as "54min and 2sec" |
 | `TimerView.swift`, `Controls.swift` | Layout, typing, mouse, scroll and pinch, and the capsule buttons |
-| `Backgrounds.swift`, `Look.swift` | The themes on the timer, and what each does to the windows |
+| `Backgrounds.swift`, `BigIdeas.swift`, `Look.swift` | The themes on the timer, the ones where something happens, and what each does to the windows |
 | `Placing.swift` | Where the timer is and how large: snapping, resizing, staying on the screen |
 | **The windows** | |
 | `Window.swift` | The plain window they all are |
-| `Welcome.swift`, `Practice.swift` | The five-page welcome, and the timer to practice on |
+| `Welcome.swift`, `Practice.swift` | The welcome, and the timer to practice on |
 | `Today.swift`, `TimeEntry.swift`, `Street.swift` | The home window with Today, Town and Pip, its time field, and the day's plots |
+| `SitesWindow.swift` | Blocked sites: the lock, the list, and the page you see instead |
 | `SettingsWindow.swift`, `News.swift` | Settings, and What's New |
 | `Motion.swift` | The sliding between pages |
 | **What they are made of** | |
@@ -62,24 +85,36 @@ Pip can also tell when your microphone or camera is on. That’s how he guesses 
 | `Icons.swift`, `Sounds.swift` | The 3D icons, and the clicks and alarms, which are made in code |
 | **Pip and the town** | |
 | `Pip.swift`, `Finish.swift` | Who Pip is, his moods, the rock, the turn, nodding off, and how he takes the end of a session |
-| `Game.swift` | Sessions (10 minutes, or 3 for a goal reached; ending early counts), labels, streaks |
-| `Kinds.swift`, `Names.swift` | The kinds of work and their buildings, and what you and the town are called |
-| `Presents.swift` | What Pip has, and what he has on |
+| `Game.swift` | Sessions (10 minutes, or 3 for a goal reached; ending early counts), labels, streaks, and the goal a day sets itself |
+| `Journey.swift` | The trip: what each place is built of, how far it is, and where you can go next |
+| `Kinds.swift`, `Groups.swift`, `Names.swift` | The kinds of work and their buildings, the four groups to pick them from, and what you and the town are called |
+| `Gifts.swift`, `Presents.swift` | What there is for Pip and when it comes, what he has, and what he has on |
 | `Present.swift`, `Wardrobe.swift` | The box with its two things to pick from, and the page where you dress him |
+| `Models.swift` | What the hours at one kind of work bring |
 | `Soon.swift`, `Postcard.swift` | What is near, a record on the day it happens, and the picture of a month |
 | `Aims.swift`, `Deadlines.swift` | Goals ("25 outline the essay") and how long they really take, and the big days coming up |
+| `SmallStart.swift` | One tiny step and five minutes, and then a little more each time |
+| `College.swift` | Classes, work or a job search; hours put into each exam, and which to start with |
+| `Persona.swift` | How Pip talks: all his lines, how he moves with them, and the page to pick from |
+| `BreakRoom.swift`, `Games.swift`, `GameViews.swift` | What there is to do on a break |
+| `Comeback.swift` | Coming to get you when a break is over |
+| `Endings.swift` | What happens around the timer when the time is up |
 | `Focus.swift`, `Browser.swift`, `Carry.swift` | Which app or website is in front, asking the browser, and Pip taking the pointer back to your work |
 | `Places.swift` | The list of places people drift to, what they are called, and which part of a site is work |
 | `Calls.swift` | Whether you are on a call |
 | `Thoughts.swift` | A thought to hold, and the short list that gives them back |
 | `Weekly.swift` | The two themes of the week, and the ones you kept |
-| `Paper.swift`, `Moments.swift` | Headlines on breaks, and the real days such as a Fed decision. |
+| `Paper.swift`, `NewsViews.swift`, `Brief.swift`, `Moments.swift` | Headlines, the pages to read them on, the short version written on the Mac, and the real days such as a Fed decision. Sources, terms and dates are in `PAPER.md` |
+| `Stories.swift` | Which stories several newsrooms share, what stands in the town for each, and which are too grim for it |
+| `Firms.swift` | The companies you are going for, how far along you are, and their offices |
 | `Block.swift` | The sites that stay shut, and the page you see instead |
+| `Lock.swift` | Sites locked for good, by a guard that runs without the app. |
 | `Town.swift`, `TownArt.swift` | The living island, and its pictures |
-| `TownWorld.swift` | How the town of each month is laid out |
+| `World.swift`, `TownWorld.swift` | The world of each month, the five cities and the campus, and how they are laid out |
+| `Daily.swift`, `Guests.swift`, `TownGuests.swift` | What is different today and this week |
 | `Weather.swift`, `Holiday.swift` | Time of day, seasons and the moon, and each holiday with its greeting and outfit |
 
-All of these are in `Sources`. A few files are left out here, because their names give something away. The checks are in `Tests`. `Art/make-icons.py` and `Art/make-town.py` render the pictures in Blender (`~n` is night, `~s` snow, `~sn` both), and `build.sh` turns the town into small HEIC files.
+All of these are in `Sources`. The checks are in `Tests`. `Art/make-icons.py` and `Art/make-town.py` render the pictures in Blender (`~n` is night, `~s` snow, `~sn` both), and `build.sh` turns the town into small HEIC files.
 
 ## Surprises
 
@@ -89,10 +124,11 @@ A lot of this app is there to be found, so the app never gives it away. It says 
 
 Only the headlines, and only if you pick topics for them. Without topics the app never goes online.
 
-- With topics picked, it asks the news sites for their public feeds when a break starts or you open the paper. Never during a session, and each feed at most once an hour.
+- With topics picked, it asks the news sites for their public feeds when a break starts, or when you open the news or your town. Never during a session, and each feed at most once an hour.
 - The sites see a visit from your internet address, by "NewsReader/1.0". No cookies, no account, nothing about you or what you work on.
-- Headlines are kept only while the app is open. A click opens the article in your browser.
-- Your town, goals, calendar, tabs and settings stay on your Mac.
+- Headlines are kept only while the app is open. The short version of a story is written on your Mac, from the publishers' own summaries. Only Full Article opens your browser.
+- Opening a story asks Wikipedia who or what it is about, by the name in the headline.
+- Your town, goals, companies, calendar, tabs and settings stay on your Mac.
 
 ## How it feels
 
@@ -110,22 +146,16 @@ The pictures are small clay things under one lamp, so everything you press belon
 - A flag on a home means its goal was reached. "Goal" is only used for those; a day has sessions.
 - `./test.sh sounds <folder>` writes every sound to a file. Clicks are soft, dry taps. Only a finished session, a finished day and the alarm have notes.
 - Start is tock, tick and pause is tick, tock. `damping` in `Sounds.swift` is what makes them wood, and each click has 4 to 10 takes so it never repeats exactly.
-- Pip has only eyes; they carry every mood (`eyes` in `Art/make-icons.py`). Pip is a plain ball.
+- Pip has only eyes; they carry every mood (`eyes` in `Art/make-icons.py`). Pip is a plain ball. `MARKS=True` puts back the four soft dots that once hinted at a clock face, then render `head`, all `pip-` and `gold-` pictures and rebuild the icon.
 - Sounds play on their own queue, so a click never waits for the speakers.
 - Who Pip is, and what Pip would and wouldn't do, is in `VOICE.md`. The rock and the turn are `rock` and `lap` in `Pip.swift`; `./test.sh moves D` draws them frame by frame.
 - On the timer the only animations are the glow, one hop when Pip asks something and one turn when time is up. In the big windows Pip breathes slowly, which the screen does by itself (0.1% of a core).
-- Store settings use `com.sbodinelab.pipthetimer`. The original desktop version uses `local.simpletimer`.
-- The icon is Pip (`Art/icons/head.png`) and is drawn by `make-icon.swift`; see the top of that file.
+- Settings live under `local.simpletimer`.
 - Clicking the icon always calls `openHome` in `App.swift`: the welcome until it is finished, then Today. Open with `--quiet` to start without a window.
 - Staying on task reads the address of the front tab in Chrome or Safari with one Apple Event, which macOS asks about once per browser and again after each new build (the app is signed without a developer account). Chrome tab groups are not visible to other apps. Tests never look at the real screen (`focus.looks` and `blocker.looks` are false) and never move the real pointer (`StillHands`).
 - Pip moves the pointer with `CGWarpMouseCursorPosition`, which needs no permission, and lets go when the Mac reports a hand on the mouse or a key, when a call begins, or when the reason is gone.
 - Every time Pip wants the pointer, `Carrier.moment` decides: never on a call or once the reason is gone, and only after your hands have been still for a moment. `Tests/WorkTests.swift` plays all of it with a pretend clock, hands and screen, and its windows never appear.
 - `standing` in `App.swift` is the building this session already has. More time makes it bigger (`Game.grow`) instead of building another.
-- Blocking works while the app is open: it looks at the tabs about once a second while a browser is in front, and sends a blocked one to a page in `~/Library/Application Support/Pip the Timer/Blocked`. Nothing on the Mac is changed, so with the app closed or deleted nothing is blocked. Chrome's family and Safari only, not Firefox.
+- Blocking works while the app is open: it looks at the tabs about once a second while a browser is in front, and sends a blocked one to a page in `~/Library/Application Support/Pip the Timer/Blocked`. Nothing on the Mac is changed, so with the app closed or deleted nothing on this list is blocked. Chrome's family and Safari only, not Firefox. For more than that there is the lock (`Lock/README.md`).
+- `./build.sh lab` builds "Pip Lab", a copy to try things in next to the one you use. It has its own settings, town and backups.
 - A theme is flat color with at most one idea, and Classic is never changed. A new one needs a case in `Theme`, its colors in `Backgrounds.swift` and those of the windows in `Look.swift`. Old names go to the closest one in `Theme.named`. The weekly ones also go in a set in `Weekly.swift`, and the set in its table of months. `./test.sh sheets <folder>` draws them side by side.
-- The website is plain HTML, CSS and JavaScript in `docs`, with nothing to build. After changing Pip's pictures run `python3 Art/page/cut.py`, after changing the town's `python3 Art/page/town.py`. Its themes, weeks and months are in `docs/js/clock.js` and `docs/js/spoilers.js` and have to match the app.
-- Every version starts at the top of `CHANGELOG.md`. The app takes its version from there.
-
-## License
-
-[MIT](LICENSE). Take it and make it yours.

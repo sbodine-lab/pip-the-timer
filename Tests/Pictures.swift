@@ -30,10 +30,24 @@ func settingsPictures(_ folder: String) {
     let all = Weekly.sets.flatMap(\.themes), three: [Theme] = [.aurora, .citrus, .blossom]
     shoot("none"); shoot("none-dark", dark: true); shoot("three", kept: three); shoot("all", kept: all); shoot("all-dark", .plum, dark: true, kept: all)
     shoot("all-open", .plum, kept: all) { press("Show all") }
-    d.focus.on = true; d.blocker.set(["instagram.com", "reddit.com"])
-    shoot("blocks", kept: three); shoot("blocks-end", kept: three) { press("More ▾") }
-    d.focus.on = false; d.blocker.set([])
+    d.focus.on = true; shoot("blocks", kept: three)
+    d.focus.on = false
     shoot("more", kept: three) { press("More ▾") }; shoot("more-dark", .frost, dark: true) { press("More ▾") }
+    // Blocked sites have a window of their own.
+    func sites(_ name: String, _ theme: Theme = .original, dark: Bool = false, then: () -> Void = {}) {
+        d.setTheme(theme); d.sites.show(takeFocus: false); let w = d.sites.window!
+        w.level = .init(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
+        w.appearance = Look.now.night || Look.now.day ? w.appearance : NSAppearance(named: dark ? .darkAqua : .aqua)
+        then(); w.orderFrontRegardless(); wait(0.15)
+        print("  \(name): \(Int(w.frame.width)) by \(Int(w.frame.height))"); check(w.frame.height <= 760, true, "\(name) fits on a small screen")
+        snap(w, "\(folder)/\(name).png"); w.close()
+    }
+    sites("sites-none"); d.blocker.set(["youtube.com", "reddit.com", "a-very-long-address.of-some-kind.example.org"]); sites("sites-some"); sites("sites-dark", .plum, dark: true)
+    sites("sites-added") { d.sites.put(["netflix.com"], says: "Netflix is blocked") }
+    let real = d.blocker.lock; var held = Lock.State(phase: .locked, left: 0, wait: 259200, groups: ["instagram", "pinterest", "x", "adult"], added: ["tiktok.com"], sites: ["x.com", "tiktok.com"], words: [], endings: [])
+    d.blocker.lock = { held }; sites("sites-locked"); sites("sites-locked-night", .aurora); d.settings.refresh(); d.focus.on = true; shoot("locked", kept: three); d.focus.on = false
+    held.phase = .waiting; held.left = 187200; sites("sites-waiting"); held.phase = .ready; held.left = 18000; sites("sites-ready"); held.phase = .open; held.left = 2580; sites("sites-open")
+    d.blocker.set(Focus.groups[0].sites + d.sites.kind(Focus.groups[1])); sites("sites-many"); d.blocker.lock = real; d.blocker.set([]); d.setTheme(.original)
     for t in [Theme.frost, .thunder, .ember, .puddle] { shoot("on-\(t)", t, kept: three) }
 
     // How it behaves. The window stays behind everything and never has the keyboard.
@@ -44,19 +58,19 @@ func settingsPictures(_ folder: String) {
     check(w.firstResponder === w, true, "nothing is typed into by accident"); check(app.keyWindow == nil, true, "and the keyboard stays where it was")
     check((root.hitTest(NSPoint(x: 80, y: root.bounds.height - 80)) as? ThemeTile)?.theme, .original, "Classic is where it was")
     func go(_ steps: [Int]) -> Theme { steps.forEach { w.onArrow!($0) }; return d.view.theme }
-    check(go([1]), .snow, "right"); check(go([4]), .clay, "down"); check(go([4]), Weekly.now(d.game.now()).themes[1], "down to this week's"); check(go([-4]), .clay, "and up again")
-    d.setTheme(.matcha); check(Weekly.now(d.game.now()).themes.contains(go([4])), true, "down from the right side, to the closest one"); let below = go([4]); check(d.themes.mine.contains(below), true, "then to yours")
+    check(go([1]), .snow, "right"); check(go([4]), .clay, "down"); check(go([4]), .coldbrew, "and down"); check(go([4]), .gameday, "to the last of them"); check(go([4]), Weekly.now(d.game.now()).themes[1], "down to this week's"); check(go([-4]), .gameday, "and up again")
+    d.setTheme(.neon); check(Weekly.now(d.game.now()).themes.contains(go([4])), true, "down from the right side, to the closest one"); let below = go([4]); check(d.themes.mine.contains(below), true, "then to yours")
     check(d.settings.tiles.filter(\.isChosen).map(\.theme), [below], "one is chosen"); d.setTheme(.original); check(go([-1, -4]), .original, "nothing before the first")
-    check(d.settings.tiles.count, 16, "one row of yours"); press("Show all"); check(d.settings.tiles.count, 8 + 26, "all of yours"); d.setTheme(.plum); check(d.settings.tiles.last!.isChosen, true, "the last one"); press("Show fewer"); check(d.settings.tiles.contains { $0.theme == .plum && $0.isChosen }, true, "the one that is on stays in sight")
+    check(d.settings.tiles.count, 24, "one row of yours"); press("Show all"); check(d.settings.tiles.count, 16 + 26, "all of yours"); let end = d.themes.mine.last!; d.setTheme(end); check(d.settings.tiles.last!.isChosen, true, "the last one"); press("Show fewer"); check(d.settings.tiles.contains { $0.theme == end && $0.isChosen }, true, "the one that is on stays in sight")
     let words = views(NSTextField.self).map(\.stringValue).joined(separator: " ")
     for (i, s) in Weekly.sets.enumerated() where s.name != Weekly.now(d.game.now()).name { check(words.contains(s.name), false, "set \(i) is not mentioned") }
     // With nothing kept there is no word of what is still to come.
-    d.defaults.set([String](), forKey: "themes.kept"); d.setTheme(.original); check(d.settings.tiles.map(\.theme), Theme.originals + Weekly.now(d.game.now()).themes, "eight and two"); check(views(NSTextField.self).contains { $0.stringValue == "Yours" }, false, "and no empty place")
+    d.defaults.set([String](), forKey: "themes.kept"); d.setTheme(.original); check(d.settings.tiles.map(\.theme), Theme.always + Weekly.now(d.game.now()).themes, "sixteen and two"); check(views(NSTextField.self).contains { $0.stringValue == "Yours" }, false, "and no empty place")
     for t in d.settings.tiles { check(t.accessibilityRole(), .radioButton, "a button for VoiceOver"); check(t.accessibilityLabel(), t.theme.title, "with its name"); check(t.accessibilityValue() as? Int, t.theme == .original ? 1 : 0, "and whether it is on") }
     check(views(NSControl.self).filter { ($0 is NSSwitch || $0 is NSPopUpButton || $0 is NSSegmentedControl || ($0 as? NSTextField)?.isEditable == true) && ($0.accessibilityLabel() ?? "").isEmpty }.count, 0, "every control has a name")
     // Another week with the window open.
     let clock = d.game.now, next = clock().addingTimeInterval(7 * 86400); d.game.now = { next }; d.newDay()
-    check(Array(d.settings.tiles.map(\.theme).dropFirst(8).prefix(2)), Weekly.now(next).themes, "the new two"); d.game.now = clock; d.newDay()
+    check(Array(d.settings.tiles.map(\.theme).dropFirst(16).prefix(2)), Weekly.now(next).themes, "the new two"); d.game.now = clock; d.newDay()
     // Your name, also when the window is closed before Return.
     let field = views(NSTextField.self).first { $0.accessibilityLabel() == "What Pip calls you" }!
     check(field.stringValue, "Alex", "your name"); w.makeFirstResponder(field); field.currentEditor()!.string = "  Max   the  Second, first of the long names "
@@ -87,6 +101,11 @@ func setupPictures(_ folder: String, only: String? = ProcessInfo.processInfo.env
     let w = d.settings.window!
     // ONLY=days is quick: what waits for a better moment.
     if only == "days" { w.close(); d.welcomed = true; d.metPip = true; d.model.reset(); dayChecks(d, shoot); return forget() }
+    if only == "welcome" { w.close(); d.model.reset(); d.today.show(takeFocus: false); welcomePictures(d, shoot); return forget() }
+    if only == "real" { w.close(); d.welcomed = true; d.metPip = true; d.model.reset()
+        // Pip asks about the paper from the second day on, on a day with something done, so there is a yesterday and a session today.
+        let real = Date(), g = d.game; g.setLabels(Game.usual); g.now = { real.addingTimeInterval(-86400) }; for i in 0..<3 { g.label = g.labels[i]; _ = g.finish(worked: 1500) }; g.now = { real }; g.label = g.labels[0]; _ = g.finish(worked: 1500); g.got = []; g.came = false; g.raised = nil
+        paperPictures(d, shoot); firmPictures(d, shoot); return forget() }
     if ProcessInfo.processInfo.environment["ONLY"] == "personal" { w.close(); d.model.reset(); d.today.show(takeFocus: false); welcomePictures(d, shoot); personalPictures(d, shoot); return forget() }
     w.close()
     d.welcomed = true; d.metPip = true
@@ -99,7 +118,7 @@ func setupPictures(_ folder: String, only: String? = ProcessInfo.processInfo.env
     welcomePictures(d, shoot)
     let g = d.game
     g.setLabels(Game.usual)
-    g.size = .medium
+    g.plan(4)
     d.model.reset()
     d.welcomed = true; d.metPip = true; d.focus.looks = false; d.blocker.looks = false; d.carrier.hands = StillHands()
     d.today.show(takeFocus: false); shoot(d.today.window!, "today-1fresh")
@@ -109,13 +128,13 @@ func setupPictures(_ folder: String, only: String? = ProcessInfo.processInfo.env
     let real = Date()
     for (ago, n) in [(5, 4), (4, 2), (3, 4), (2, 5), (1, 4)] {
         g.now = { real.addingTimeInterval(Double(-ago) * 86400) }
-        g.size = .medium
+        g.plan(4)
         for i in 0..<n { g.label = g.labels[i % 3]; _ = g.finish(worked: 1500, done: i % 2 == 0) }
     }
     g.now = { real }
     g.addLabel("Reading")
     for (i, m) in [25, 50, 45].enumerated() { g.label = g.labels[i]; _ = g.finish(worked: Double(m) * 60) }
-    g.label = g.labels[0]; g.got = []; g.came = false
+    g.label = g.labels[0]; g.got = []; g.came = false; g.raised = nil
     d.today.show(takeFocus: false); shoot(d.today.window!, "today-2going")
     d.today.window!.appearance = NSAppearance(named: .darkAqua); shoot(d.today.window!, "today-3dark")
     d.today.open(.town); shoot(d.today.window!, "town-3dark"); d.today.window!.appearance = nil; d.today.open(.pip); shoot(d.today.window!, "pip-2going"); d.today.open(.town); shoot(d.today.window!, "town-2going"); d.today.open(.today)
@@ -123,7 +142,7 @@ func setupPictures(_ folder: String, only: String? = ProcessInfo.processInfo.env
     for (i, look) in [NSAppearance.Name.aqua, .darkAqua].enumerated() {
         let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first!
         _ = finder
-        d.carrier.show(.init(title: i == 0 ? "Pip to the rescue!" : "I saved your spot.", reason: d.deadlines.nudge(d.deadlines.coming[0])), from: d.panel.frame, takes: true, target: { nil }, forWork: i == 0 ? {} : nil) {}
+        d.carrier.show(.init(title: i == 0 ? "This way!" : "I saved your spot.", reason: d.deadlines.nudge(d.deadlines.coming[0])), from: d.panel.frame, takes: true, target: { nil }, forWork: i == 0 ? {} : nil) {}
         d.carrier.panel!.appearance = NSAppearance(named: look); wait(0.8); shoot(d.carrier.panel!, "carry-\(i)")
     }
     d.carrier.leave()
@@ -132,10 +151,11 @@ func setupPictures(_ folder: String, only: String? = ProcessInfo.processInfo.env
     for (guess, spent, done) in [(25.0, 38.0, true), (25, 30, true), (20, 28, true), (45, 50, false)] { d.aims.begin("x", guess: guess * 60); d.aims.close(done: done, worked: spent * 60) }
     g.plantFlag(on: g.sessions.last!); d.today.show(takeFocus: false); d.today.open(.town); shoot(d.today.window!, "goal-2town"); d.today.open(.today); shoot(d.today.window!, "goal-3today")
     paperPictures(d, shoot)
+    firmPictures(d, shoot)
     dayChecks(d, shoot)
-    _ = g.finish(worked: 1500); g.got = []; g.came = false
+    _ = g.finish(worked: 1500); g.got = []; g.came = false; g.raised = nil
     d.today.show(takeFocus: false, built: true); shoot(d.today.window!, "today-4done")
-    for _ in 0..<80 { _ = g.finish(worked: 1500) }; d.today.open(.town); shoot(d.today.window!, "town-4big"); g.got = []; g.came = false; d.today.open(.pip); shoot(d.today.window!, "pip-3many")
+    for _ in 0..<80 { _ = g.finish(worked: 1500) }; d.today.open(.town); shoot(d.today.window!, "town-4big"); g.got = []; g.came = false; g.raised = nil; d.today.open(.pip); shoot(d.today.window!, "pip-3many")
     d.today.window!.close()
     personalPictures(d, shoot)
     let v = d.view!, p = d.panel!
@@ -223,9 +243,16 @@ func rewardPictures(_ d: AppDelegate, _ shoot: (NSWindow, String) -> Void) {
     }
     town(4, left: 0, seasons: true); g.addLabel("Gym", icon: "gym"); g.label = g.labels.last!; for _ in 0..<5 { _ = g.finish(worked: 1500) }; d.dressPip()
     for (i, got) in [[Gift.of("sweatband")!], [Gift.of("aviator")!], [Gift.of("witch")!, Gift.of("shroom")!]].enumerated() { g.got = got; d.today.show(takeFocus: false, built: true); shoot(d.today.window!, "reward-got-\(i + 1)") }
-    g.got = []; g.came = false; d.today.window!.close()
+    g.got = []; g.came = false; g.raised = nil; d.today.window!.close()
+    // The shelf, and the kinds of work to add.
+    town(7, left: 0); g.cast = nil; g.addLabel("Law", icon: "courthouse"); _ = g.finish(worked: 3600); g.got = []; d.today.show(takeFocus: false, built: true); shoot(d.today.window!, "shelf-1new"); g.cast = nil; d.today.shelve(); shoot(d.today.window!, "shelf-2few"); d.today.open(.town); shoot(d.today.window!, "shelf-3town")
+    let p = KindShelf.show(from: d.today.window!.contentView!, chosen: g.labels, pick: { _ in }, other: {}); wait(0.2); p.contentViewController?.view.window.map { shoot($0, "labels-pick") }; p.close(); d.today.window!.close()
+    let casts = Model.Cast.allCases, spread = Game.buildings.enumerated().map { Model($1.icon, casts[$0 % 4]).id }
+    g.store.set([1500.0, 2400, 900].enumerated().map { ["at": clock().timeIntervalSince1970 - Double($0) * 86400, "text": ["Outline the essay", "Send the thank you notes", "Finish the first draft of the case"][$0], "guess": 0.0, "spent": $1, "done": true] as [String: Any] }, forKey: "aims"); d.aims.load()
+    for n in [9, 18, 34] { g.store.set(Array(spread.prefix(n)), forKey: "shelf.have"); d.today.show(takeFocus: false); d.today.open(.town); if n == 18 { shoot(d.today.window!, "shelf-3full") }; d.today.shelve(); shoot(d.today.window!, "shelf-4of\(n)"); d.today.window!.close() }
+    d.today.window!.appearance = NSAppearance(named: .darkAqua); d.today.show(takeFocus: false); d.today.shelve(); shoot(d.today.window!, "shelf-5dark"); d.today.window!.appearance = nil; d.today.window!.close()
     for (k, v) in zip(keys, was) { if let v { g.store.set(v, forKey: k) } else { g.store.removeObject(forKey: k) } }
-    g.load(); g.label = g.labels[0]; d.dressPip()
+    g.load(); d.aims.load(); g.label = g.labels[0]; d.dressPip()
 }
 
 /// Opens a copy of what someone has saved, to see that a new version still reads it all:
@@ -235,7 +262,7 @@ func saved(_ file: String, _ folder: String) {
     let g = d.game, count = { (k: String) in (data[k] as? [Any])?.count ?? 0 }
     check(g.sessions.count, count("game.sessions"), "every session"); check(g.labels.count, max(count("game.labels"), 1), "every label"); check(d.view.theme.rawValue, data["theme"] as? String ?? "original", "the theme")
     check(d.model.lastDuration, data["lastDuration"] as? Double ?? 0, "the last time"); check(d.welcomed, data["welcomed"] as? Bool ?? false, "whether the welcome was seen")
-    check(d.aims.records.count, count("aims"), "every goal"); check(g.size.rawValue, data["game.size"] as? Int ?? 2, "the size of the day")
+    check(d.aims.records.count, count("aims"), "every goal"); check(g.stops.isEmpty, false, "somewhere on the trip")
     print("  \(g.sessions.count) sessions, \(g.town.count) in town, \(g.labels.map(\.name)), \(d.view.theme), \(d.panel.frame)")
     func shoot(_ w: NSWindow, _ name: String) { wait(0.6); snap(w, "\(folder)/saved-\(name).png") }
     shoot(d.panel, "timer"); d.openHome(takeFocus: false); check(d.today.window?.isVisible ?? false, d.welcomed && d.metPip, "opens Today")
@@ -254,8 +281,8 @@ func hands(_ folder: String) {
     d.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
     d.panel.orderOut(nil); d.model.reset()
     let g = d.game
-    g.size = .medium
-    for i in 0..<2 { g.label = g.labels[i]; _ = g.finish(worked: 1500) }; g.got = []; g.came = false
+    g.plan(4)
+    for i in 0..<2 { g.label = g.labels[i]; _ = g.finish(worked: 1500) }; g.got = []; g.came = false; g.raised = nil
     d.today.show(takeFocus: false)
     let w = d.today.window!
     w.level = .init(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1); w.orderFrontRegardless(); wait(1)
@@ -384,7 +411,7 @@ func sheets(_ folder: String) {
     ]
     let wide = states.reduce(gap) { $0 + $1.0.width + gap }, row = medium.height + gap
     let only = CommandLine.arguments.dropFirst(3)
-    for (name, themes) in [("Always", Theme.originals)] + Weekly.sets where only.isEmpty || only.contains(name) {
+    for (name, themes) in [("Always", Theme.originals), ("Bold", Theme.bold)] + Weekly.sets where only.isEmpty || only.contains(name) {
         let half = row * CGFloat(themes.count) + gap, size = NSSize(width: wide, height: half * 2), root = NSView(frame: NSRect(origin: .zero, size: size))
         root.wantsLayer = true
         for (n, page) in [Look.color(0x1E1E1E), .white].enumerated() {
@@ -463,12 +490,12 @@ func welcomePictures(_ d: AppDelegate, _ shoot: (NSWindow, String) -> Void) {
     func type(_ s: String, in label: String) { let f = inside(d.welcome.window!, NSTextField.self).first { $0.accessibilityLabel() == label }!; d.welcome.window!.makeFirstResponder(f); f.currentEditor()!.string = s }
     d.welcome.show(takeFocus: false, again: true); d.welcome.go(to: .hello); type("Robin", in: "What Pip calls you"); d.welcome.go(to: .work)
     check(kinds(), had, "a name is not work"); check(d.game.you, "Robin", "but it is kept")
-    type("Beekeeping", in: "Something else you work on"); d.welcome.next(); check(d.welcome.page, .day, "on to the next page"); check(kinds(), had + ["Beekeeping"], "with what was typed")
-    wait(0.1); check(d.welcome.page, .day, "and it stays there"); d.welcome.chosen.removeLast(); d.game.you = "Alex"; d.welcome.go(to: .work)
+    type("Beekeeping", in: "Something else you work on"); d.welcome.next(); check(d.welcome.page, .news, "on to the next page"); check(kinds(), had + ["Beekeeping"], "with what was typed")
+    wait(0.1); check(d.welcome.page, .news, "and it stays there"); d.welcome.chosen.removeLast(); d.welcome.chosen.append(Label(name: "Recruitment", icon: "courthouse")); d.welcome.go(to: .work); d.welcome.next(); check(d.welcome.page, .firms, "whoever is looking says where"); type("Harpeth", in: "Another company"); d.welcome.next(); wait(0.1); check(d.game.firms.map(\.name), ["Harpeth Capital"], "a company of your own"); shoot(d.welcome.window!, "welcome-news2"); d.welcome.back(); shoot(d.welcome.window!, "welcome-firms2"); d.game.firms = []; d.welcome.chosen.removeLast(); d.welcome.go(to: .away); type("chess.com", in: "Another site to block"); d.welcome.window!.makeFirstResponder(nil); wait(0.1); check(d.welcome.away, ["chess.com"], "a site of your own"); inside(d.welcome.window!, SiteToggle.self)[1].performClick(nil); shoot(d.welcome.window!, "welcome-5b"); d.welcome.window!.makeFirstResponder(nil); d.game.you = "Alex"; d.welcome.go(to: .work)
     d.welcome.add("LSAT"); d.welcome.add("medicine"); d.welcome.add("Coding"); d.welcome.go(to: .work); shoot(d.welcome.window!, "welcome-4b")
-    inside(d.welcome.window!, Pill.self).first { $0.title == "More" }!.performClick(nil); d.welcome.add("My very long name"); d.welcome.go(to: .work); shoot(d.welcome.window!, "welcome-4c")
+    KindShelf.last = 3; d.welcome.add("Travel"); d.welcome.add("Calm"); d.welcome.add("My very long name"); d.welcome.go(to: .work); shoot(d.welcome.window!, "welcome-4c")
     d.welcome.window!.appearance = NSAppearance(named: .darkAqua)
-    for p in [Welcome.Page.hello, .pip, .build, .work, .day] { d.welcome.go(to: p); shoot(d.welcome.window!, "welcome-dark-\(p)") }
+    for p in Welcome.Page.allCases { d.welcome.go(to: p); shoot(d.welcome.window!, "welcome-dark-\(p)") }
     d.welcome.window!.close()
     // The pictures to pick a building from.
     for look in [NSAppearance.Name.aqua, .darkAqua] {
@@ -481,30 +508,30 @@ func welcomePictures(_ d: AppDelegate, _ shoot: (NSWindow, String) -> Void) {
 func personalPictures(_ d: AppDelegate, _ shoot: (NSWindow, String) -> Void) {
     let g = d.game, clock = g.now
     func fresh() { for k in ["game.sessions", "game.goals", "game.best", "postcard.month", "postcard.wore", "town.name", "you.name"] { d.defaults.removeObject(forKey: k) }; g.load(); d.today.note = nil; d.today.window?.close() }
-    func page(_ name: String, built: Bool = false, _ tab: Today.Tab = .today) { d.today.show(takeFocus: false, built: built); if tab != .today { d.today.open(tab) }; g.got = []; g.came = false; if built { d.today.show(takeFocus: false, built: true) }; d.today.stage?.settle(); shoot(d.today.window!, name) }
+    func page(_ name: String, built: Bool = false, _ tab: Today.Tab = .today) { d.today.show(takeFocus: false, built: built); if tab != .today { d.today.open(tab) }; g.got = []; g.came = false; g.raised = nil; if built { d.today.show(takeFocus: false, built: true) }; d.today.stage?.settle(); shoot(d.today.window!, name) }
     fresh(); for d2 in d.deadlines.coming { d.deadlines.remove(d2) }; d.defaults.set(true, forKey: "askedFocus")
     let morning = Calendar.current.date(from: DateComponents(year: 2027, month: 3, day: 3, hour: 9, minute: 20))!; Weather.clock = { g.now() }
-    g.now = { morning }; g.you = "Alex"; g.size = .medium; g.setLabels(Game.usual)
+    g.now = { morning }; g.you = "Alex"; g.plan(4); g.setLabels(Game.usual)
     page("you-1"); g.you = "Alexandra Josephine"; page("you-2long"); g.you = "Bartholomew-Maximilian II"; page("you-3toolong"); g.you = "Alex"
     d.today.window!.appearance = NSAppearance(named: .darkAqua); page("you-1dark"); d.today.window!.appearance = nil
     g.setLabels(["Classes", "Job search", "Constitutional law", "Side project", "Writing", "Teaching", "Medicine", "Gardening"].map { Label(name: $0, icon: Kind.building(for: $0) ?? "home") }); page("labels-many"); g.setLabels(Game.usual)
     d.today.edit(.adding); shoot(d.today.window!, "labels-add"); d.today.edit(.renaming(g.labels[1])); shoot(d.today.window!, "labels-rename"); d.today.window!.close()
     // A record on the day it happens.
     for ago in [6, 4, 3] { g.now = { morning.addingTimeInterval(Double(-ago) * 86400) }; for i in 0..<3 { g.label = g.labels[i]; _ = g.finish(worked: 1500) } }
-    g.now = { morning }; _ = g.finish(worked: 1500); g.got = []; g.came = false; page("soon-1"); _ = g.finish(worked: 3300); page("record-1", built: true); _ = g.finish(worked: 1500); _ = g.finish(worked: 1500); g.got = []; g.came = false; d.today.note = nil; page("done-1", built: true); d.today.note = nil
+    g.now = { morning }; _ = g.finish(worked: 1500); g.got = []; g.came = false; g.raised = nil; page("soon-1"); _ = g.finish(worked: 3300); page("record-1", built: true); _ = g.finish(worked: 1500); _ = g.finish(worked: 1500); g.got = []; g.came = false; g.raised = nil; d.today.note = nil; page("done-1", built: true); d.today.note = nil
     g.townNamed = "Pip Harbor"; page("named-1", .town); d.today.edit(.naming); shoot(d.today.window!, "named-2field"); d.today.window!.close()
     g.townNamed = "Saint Bartholomew on the Hill"; page("named-3long", .town); d.today.window!.appearance = NSAppearance(named: .darkAqua); page("named-3dark", .town); d.today.window!.appearance = nil; d.today.window!.close()
     // Postcards.
     let c = Calendar.current
     func put(_ y: Int, _ m: Int, _ day: Int, _ hour: Int, _ n: Int, _ icons: [Int]) { for i in 0..<n { let at = c.date(from: DateComponents(year: y, month: m, day: day, hour: hour, minute: i))!; g.now = { at }; g.label = g.labels[icons[i % icons.count]]; _ = g.finish(worked: [1500, 3000, 2700, 900][i % 4], done: i % 5 == 0) } }
-    func save(_ name: String, _ m: String) { g.got = []; g.came = false; let p = g.postcard(m)!; let i = p.picture()!; try! NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])!.write(to: folderOf(name)) }
+    func save(_ name: String, _ m: String) { g.got = []; g.came = false; g.raised = nil; let p = g.postcard(m)!; let i = p.picture()!; try! NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])!.write(to: folderOf(name)) }
     func folderOf(_ n: String) -> URL { URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("card-\(n).png") }
     g.setLabels(["Classes", "Law", "Writing", "Fitness", "Music"].map { Label(name: $0, icon: Kind.building(for: $0)!) })
-    fresh(); g.size = .medium; g.you = "Alex"
+    fresh(); g.plan(4); g.you = "Alex"
     put(2027, 3, 2, 10, 2, [0]); save("1tiny", "2027-03"); put(2027, 3, 8, 15, 4, [1, 2]); put(2027, 3, 21, 18, 5, [1]); g.townNamed = "Pip Harbor"; save("2named", "2027-03")
     for day in 1...20 { put(2027, 4, day, 14, 4, [0, 1, 2, 3, 4]) }; g.townNamed = "Saint Bartholomew on the Hill"; g.tone = .sky; save("3big", "2027-04"); g.tone = .coral; g.townNamed = nil
     put(2027, 12, 20, 22, 3, [2]); save("4night", "2027-12"); put(2028, 9, 29, 20, 3, [4]); save("5dusk", "2028-09")
-    let next = c.date(from: DateComponents(year: 2028, month: 10, day: 2, hour: 9))!; g.now = { next }; d.defaults.set("2028-09", forKey: "postcard.month"); d.today.window?.close(); g.got = []; g.came = false
+    let next = c.date(from: DateComponents(year: 2028, month: 10, day: 2, hour: 9))!; g.now = { next }; d.defaults.set("2028-09", forKey: "postcard.month"); d.today.window?.close(); g.got = []; g.came = false; g.raised = nil
     d.today.show(takeFocus: false); check(d.today.card?.month, "2028-09", "a postcard on the first open of a month"); shoot(d.today.window!, "card-page"); d.today.window!.appearance = NSAppearance(named: .darkAqua); d.today.window!.close(); d.defaults.set("2028-09", forKey: "postcard.month"); d.today.show(takeFocus: false); shoot(d.today.window!, "card-page-dark")
     d.today.window!.appearance = nil; d.today.window!.close(); d.today.show(takeFocus: false); check(d.today.card == nil, true, "only once"); d.today.window!.close()
     fresh(); g.now = clock; g.setLabels(Game.usual); Weather.clock = Date.init

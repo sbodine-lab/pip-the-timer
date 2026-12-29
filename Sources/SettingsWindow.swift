@@ -8,23 +8,22 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate, NSMenuDelegate {
     private(set) var window: QuietWindow?
     private(set) var tiles: [ThemeTile] = []
     private let size = NSSegmentedControl(labels: AppDelegate.sizes.map(\.0), trackingMode: .selectOne, target: nil, action: nil)
-    private let alarm = NSSegmentedControl(labels: Alarm.allCases.map(\.title) + ["None"], trackingMode: .selectOne, target: nil, action: nil)
-    private let when = NSSegmentedControl(labels: ["Always", "During sessions"], trackingMode: .selectOne, target: nil, action: nil)
-    private let name = WellField(150), presets = WellField(178), blocked = WellField(270), words = WellField(270, lines: 3)
-    private let world = NSPopUpButton(), places = NSPopUpButton()
+    private let alarm = NSSegmentedControl(labels: [], trackingMode: .selectOne, target: nil, action: nil)
+    private let blocks = NSTextField(labelWithString: "")
+    private let name = WellField(150), why = WellField(150), presets = WellField(178)
+    private let places = NSPopUpButton()
     private let shelf = NSStackView()
     private var stocked = "", front: [Theme] = []
     /// The rest, for once in a while, and every theme you kept.
     private var more = false, everyTheme = false
     private var switches: [(NSSwitch, get: () -> Bool, set: (Bool) -> Void)] = []
     private var cards: [Card] = []
+    private let endings = NSPopUpButton(), voices = NSPopUpButton(), team = NSPopUpButton(), wells = [NSColorWell(style: .minimal), NSColorWell(style: .minimal)]
+    private var teamRow: NSView?
     private let scroll = NSScrollView(), page = Page(), edges = [NSBox(), NSBox()]
 
-    /// What the World row can be set to: only what has been seen, so it gives nothing away.
-    private var worlds: [(title: String, on: Bool, pick: () -> Void)] {
-        let app = app
-        return app.game.worldChoices.map { c in (c.title, c == app.game.worldChoice, { app.setWorld(c) }) }
-    }
+    /// Jingle is for Christmas.
+    private var alarms: [Alarm] { Alarm.allCases.filter { $0 != .jingle || app.game.christmas } }
 
     init(app: AppDelegate) { self.app = app }
 
@@ -42,15 +41,20 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate, NSMenuDelegate {
         stock()
         tiles.forEach { $0.isChosen = $0.theme == app.view.theme }
         let now = app.panel.frame.size
-        for c in [size, alarm, when] { c.selectedSegmentBezelColor = accent }
+        for c in [size, alarm] { c.selectedSegmentBezelColor = accent }
         size.selectedSegment = AppDelegate.sizes.firstIndex { abs($0.1.width - now.width) < 2 && abs($0.1.height - now.height) < 2 } ?? -1
-        alarm.selectedSegment = app.sounds.alarm.flatMap(Alarm.allCases.firstIndex) ?? Alarm.allCases.count
+        let names = alarms.map(\.title) + ["None"]
+        if alarm.segmentCount != names.count { alarm.segmentCount = names.count; for (i, n) in names.enumerated() { alarm.setLabel(n, forSegment: i) } }
+        alarm.selectedSegment = app.sounds.alarm.flatMap(alarms.firstIndex) ?? alarms.count
         name.show(app.defaults.string(forKey: "you.name") ?? "")
+        why.show(app.purposeInMind)
         presets.show(presetMinutes.map(String.init).joined(separator: ", "))
-        blocked.show(app.blocker.sites.joined(separator: ", "))
-        words.show(app.blocker.words)
-        when.selectedSegment = app.blocker.always ? 0 : 1
-        menuNeedsUpdate(world.menu!); menuNeedsUpdate(places.menu!)
+        voices.selectItem(at: Persona.allCases.firstIndex(of: app.persona)!); voices.toolTip = "“" + app.persona.script.hello + "”"
+        endings.selectItem(at: endings.menu!.items.firstIndex { $0.representedObject as? String == app.ending.rawValue } ?? 0)
+        team.selectItem(at: TeamColors.ready.firstIndex { $0.1 == TeamColors.now } ?? TeamColors.ready.count)
+        for (w, c) in zip(wells, [TeamColors.now.first, TeamColors.now.second]) where !w.isActive { w.color = Look.color(c) }
+        blocks.stringValue = app.sites.summary
+        menuNeedsUpdate(places.menu!)
         for (control, get, _) in switches { control.state = get() ? .on : .off }
         tuck()
     }
@@ -70,7 +74,7 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate, NSMenuDelegate {
         stocked = now
         func tile(_ theme: Theme) -> ThemeTile { ThemeTile(theme, yours: t.week.contains(theme) && kept.contains(theme)) { [weak self] in self?.app.setTheme(theme) } }
         let always = t.always.map(tile), week = t.week.map(tile), set = Weekly.now(app.game.now()).name, have = t.week.filter(kept.contains).count
-        let name = NSTextField(labelWithString: set), about = NSTextField(wrappingLabelWithString: "Here through Sunday. " + (have == 0 ? "Finish a session with one and it's yours." : have == 1 ? "One is yours. A session keeps the other." : "Both are yours."))
+        let name = NSTextField(labelWithString: set), about = NSTextField(wrappingLabelWithString: "Here through Sunday." + (have == 0 ? " Use one to keep it." : have == 1 ? " Use the other to keep it too." : ""))
         name.font = roundedFont(15, .semibold)
         about.font = .systemFont(ofSize: 12); about.textColor = .secondaryLabelColor; about.isSelectable = false
         about.preferredMaxLayoutWidth = 200
@@ -136,43 +140,66 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate, NSMenuDelegate {
         shelf.spacing = 14
         shelf.widthAnchor.constraint(equalToConstant: ThemeTile.width * 4 + 12).isActive = true
 
-        for (c, action, says) in [(size, #selector(sizePicked), "Size"), (alarm, #selector(alarmPicked), "Alarm sound"), (when, #selector(whenPicked), "When sites are blocked")] {
+        for (c, action, says) in [(size, #selector(sizePicked), "Size"), (alarm, #selector(alarmPicked), "Alarm sound")] {
             c.target = self; c.action = action
             c.setAccessibilityLabel(says)
         }
-        alarm.toolTip = "Choose a sound to hear a preview"
-        for (f, says, tip, example) in [(name, "What Pip calls you", "For Pip's morning greeting. A name is optional.", "Your name"), (presets, "Quick times in minutes", "Enter up to six times in minutes, separated by commas", standardPresets.map(String.init).joined(separator: ", ")),
-                                        (blocked, "Blocked sites", "In every window, while Pip the Timer is open", "instagram.com, reddit.com"), (words, "Reminder on blocked sites", "Write the message you want to see when a site is blocked", "")] {
+        for (f, says, tip, example) in [(name, "What Pip calls you", "", "Your name"), (why, "What it is all for", "Pip brings it up on a slow day", "A summer I'm proud of"), (presets, "Quick times in minutes", "Enter up to six times in minutes, separated by commas", standardPresets.map(String.init).joined(separator: ", "))] {
             f.field.delegate = self
             f.field.setAccessibilityLabel(says)
-            f.field.toolTip = tip
+            f.field.toolTip = tip.isEmpty ? nil : tip
             f.field.placeholderString = example
         }
-        world.setAccessibilityLabel("World"); world.toolTip = "What your town looks like"
+        for e in Ending.allCases {
+            if e == .confetti || e == .none { endings.menu!.addItem(.separator()) }
+            let i = NSMenuItem(title: e.title, action: nil, keyEquivalent: ""); i.representedObject = e.rawValue; endings.menu!.addItem(i)
+        }
+        for p in Persona.allCases { let i = NSMenuItem(title: p.title, action: nil, keyEquivalent: ""); i.representedObject = p.rawValue; i.toolTip = p.about; voices.menu!.addItem(i) }
+        voices.menu!.addItem(.separator()); voices.menu!.addItem(NSMenuItem(title: "Hear Them All…", action: nil, keyEquivalent: ""))
+        voices.target = self; voices.action = #selector(voicePicked); voices.setAccessibilityLabel("How Pip talks")
+        endings.target = self; endings.action = #selector(endingPicked)
+        endings.setAccessibilityLabel("When time is up")
+        team.pullsDown = false
+        team.addItems(withTitles: TeamColors.ready.map(\.0) + ["Your own"])
+        team.target = self; team.action = #selector(teamPicked); team.setAccessibilityLabel("Game Day colors")
+        for (i, w) in wells.enumerated() {
+            w.target = self; w.action = #selector(wellPicked); w.widthAnchor.constraint(equalToConstant: 34).isActive = true; w.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            w.setAccessibilityLabel(i == 0 ? "First color" : "Second color"); w.supportsAlpha = false
+        }
+        let colors = NSStackView(views: [team] + wells); colors.spacing = 6
+        teamRow = row("Game Day colors", colors)
         places.pullsDown = true
         places.setAccessibilityLabel("Places Pip asks about")
-        for p in [world, places] { p.menu!.delegate = self }
+        for p in [places] { p.menu!.delegate = self }
 
         let take = toggle("Let Pip move the pointer", { [app] in app.pipTakesPointer }, { [app] in app.pipTakesPointer = $0 })
         let show = NSButton(title: "Try it", target: self, action: #selector(tryIt))
         show.controlSize = .small
         take.insertArrangedSubview(show, at: 2)
-        take.toolTip = "Pip brings your pointer back to work. Move it or press a key to take over."
+        take.toolTip = "Pip can move your pointer back to your work. Touch the mouse or a key and he stops."
         takeRow = take
         let allow = NSButton(title: "Allow…", target: self, action: #selector(allowWebsites))
         allow.controlSize = .small
         allow.toolTip = "Open System Settings to let Pip read tab addresses"
         blockedRow = row("Pip needs access to tab addresses", allow)
         placesRow = row("Pip asks about", places)
-        wordsRow = row("Remind me", words, height: 70); whenRow = row("When", when)
+        blocks.textColor = .secondaryLabelColor
+        let manage = PushButton("Manage…") { [weak self] in self?.app.openSites() }
+        manage.setAccessibilityLabel("Manage blocked sites")
+        let shut = row("Blocked sites", manage)
+        shut.insertArrangedSubview(blocks, at: 2)
+
+        let again = PushButton("Reset…") { [weak self] in if let self, let window { app.startOver(asking: window) } }
+        again.setAccessibilityLabel("Reset Pip")
 
         // What belongs together lies together: you and your town, what you hear, and staying on task.
         cards = [
-            Card([row("Pip calls you", name), row("World", world), row("Headlines on breaks", TopicsButton(app))]),
-            Card([row("Alarm", alarm), toggle("Sounds", { [app] in app.sounds.clicksOn }, { [app] in app.sounds.clicksOn = $0 })]),
-            Card([toggle("Keep me on task", { [app] in app.focus.on }, { [app] in app.setFocus($0) }), placesRow!, takeRow!, blockedRow!, row("Blocked sites", blocked), whenRow!, wordsRow!]),
+            Card([teamRow!, row("How Pip talks", voices), row("Pip calls you", name), row("What it's all for", why), toggle("Holidays in your town", { [app] in app.game.holidays }, { [app] in app.setHolidays($0) }), row("News", TopicsButton(app))]),
+            Card([row("Alarm", alarm), row("When time is up", endings), toggle("Sounds", { [app] in app.sounds.clicksOn }, { [app] in app.sounds.clicksOn = $0 })]),
+            Card([toggle("Show things to do on breaks", { [app] in app.room.greets }, { [app] in app.room.greets = $0 }), toggle("Bring me back after breaks", { [app] in app.pipFetches }, { [app] in app.pipFetches = $0 }), toggle("Check in on slow days", { [app] in app.pipNudges }, { [app] in app.pipNudges = $0 })]),
+            Card([toggle("Keep me on task", { [app] in app.focus.on }, { [app] in app.setFocus($0) }), placesRow!, takeRow!, blockedRow!, shut]),
             // Behind More: the timer itself, then the Mac.
-            Card([row("Size", size), row("Quick times", presets), toggle("Pip on the timer", { [app] in app.pipOnTimer }, { [app] in app.pipOnTimer = $0 }),
+            Card([row("Size", size), row("Quick times", presets), toggle("Show Pip on the timer", { [app] in app.pipOnTimer }, { [app] in app.pipOnTimer = $0 }),
                   toggle("Show seconds", { [app] in !app.model.minutesOnly }, { [app] in app.model.minutesOnly = !$0 })]),
             Card([toggle("Open when I log in", { SMAppService.mainApp.status == .enabled }, { [app] on in
                 do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
@@ -185,13 +212,14 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate, NSMenuDelegate {
                 k.setAccessibilityLabel(keys.replacingOccurrences(of: "⌃⌥", with: "Control Option "))
                 return row(what, k, height: 28)
             }),
+            Card([row("Start over", again)]),
         ]
 
         let version = BubbleButton("Version \(News.version)", filled: false) { [app] in app.openNews() }
         version.toolTip = "What's new"
-        let open = BubbleButton("More ▾", filled: false) { [weak self] in self?.unfold(true) }, shut = BubbleButton("Less ▴", filled: false) { [weak self] in self?.unfold(false) }
-        moreButtons = [open, shut]
-        let foot = NSStackView(views: [open, shut, version])
+        let open = BubbleButton("More ▾", filled: false) { [weak self] in self?.unfold(true) }, less = BubbleButton("Less ▴", filled: false) { [weak self] in self?.unfold(false) }
+        moreButtons = [open, less]
+        let foot = NSStackView(views: [open, less, version])
         foot.spacing = 10
         let all = NSStackView(views: [shelf] + cards + [foot])
         all.orientation = .vertical
@@ -246,18 +274,9 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate, NSMenuDelegate {
 
     // MARK: Changing things
 
-    private func fillWorlds(_ menu: NSMenu) {
-        let all = worlds
-        for (i, w) in all.enumerated() {
-            if i == 1 || i == all.count - 2, i > 0, menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
-            menu.addItem(ActionItem(w.title, on: w.on) { [weak self] in w.pick(); self?.refresh() })
-            if w.on { world.select(menu.items.last) }
-        }
-    }
     /// Where Pip asks "for this?": the usual places in groups, any you added, and the ones you said are not for work.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        if menu === world.menu { return fillWorlds(menu) }
         let f = app.focus, groups = Focus.groups
         func ids(_ g: Focus.Group) -> [(String, String)] { g.sites.map { ("site:" + $0, Focus.site($0).name) } + g.apps.sorted { $0.value < $1.value }.map { ($0.key, $0.value) } }
         let on = groups.filter { g in ids(g).contains { Focus.often($0.0) } }.map(\.name)
@@ -307,19 +326,15 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate, NSMenuDelegate {
         }
     }
 
-    private var blockedRow: NSView?, placesRow: NSView?, takeRow: NSView?, whenRow: NSView?, wordsRow: NSView?, moreButtons: [NSView] = []
-    @objc private func allowWebsites() {
-        app.sounds.play(.tap)
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
-    }
+    private var blockedRow: NSView?, placesRow: NSView?, takeRow: NSView?, moreButtons: [NSView] = []
+    @objc private func allowWebsites() { app.allowWebsites() }
     /// Only what matters right now is on show. The window keeps its top where it was.
     private func tuck() {
         placesRow?.isHidden = !app.focus.on
+        teamRow?.isHidden = app.view.theme != .gameday
         takeRow?.isHidden = !app.focus.on
-        let blocks = !app.blocker.sites.isEmpty
-        whenRow?.isHidden = !blocks; wordsRow?.isHidden = !blocks
-        blockedRow?.isHidden = !((app.focus.on || blocks) && app.focus.blocked)
-        cards.dropFirst(3).forEach { $0.isHidden = !more }
+        blockedRow?.isHidden = !((app.focus.on || app.blocker.on) && app.focus.blocked)
+        cards.dropFirst(4).forEach { $0.isHidden = !more }
         moreButtons[0].isHidden = more; moreButtons[1].isHidden = !more
         cards.forEach { $0.needsDisplay = true }
         guard let window else { return }
@@ -347,7 +362,7 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate, NSMenuDelegate {
         tuck()
         guard on, let window else { return }
         window.layoutIfNeeded()
-        let clip = scroll.contentView, end = min(page.frame.height - clip.bounds.height, cards[3].frame.minY - 60)
+        let clip = scroll.contentView, end = min(page.frame.height - clip.bounds.height, cards[4].frame.minY - 60)
         guard end > clip.bounds.minY else { return }
         NSAnimationContext.runAnimationGroup { c in
             c.duration = Feel.on ? 0.3 : 0
@@ -362,29 +377,34 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate, NSMenuDelegate {
         app.sounds.play(.tap)
         refresh()
     }
-    @objc private func alarmPicked() { app.setAlarm(alarm.selectedSegment < Alarm.allCases.count ? Alarm.allCases[alarm.selectedSegment] : nil) }
+    @objc private func alarmPicked() { app.setAlarm(alarm.selectedSegment < alarms.count ? alarms[alarm.selectedSegment] : nil) }
     @objc private func sizePicked() {
         app.setSize(AppDelegate.sizes[size.selectedSegment].1)
         app.sounds.play(.tap)
     }
-    @objc private func whenPicked() { app.blocker.always = when.selectedSegment == 0; app.sounds.play(.tap) }
+    @objc private func voicePicked() {
+        guard let raw = voices.selectedItem?.representedObject as? String, let p = Persona(rawValue: raw) else { refresh(); return app.chooseVoice() }
+        app.persona = p; app.sounds.play(.pip)
+    }
+    @objc private func endingPicked() {
+        guard let raw = endings.selectedItem?.representedObject as? String, let e = Ending(rawValue: raw) else { return }
+        app.ending = e
+        app.sounds.play(.tap)
+        // Shown right away, behind the timer or, with that put away, behind this window.
+        if let window { app.party.show(e.pick(app.view.theme, 0), behind: app.panel.isVisible ? app.panel : window, theme: app.view.theme, big: false) }
+    }
+    @objc private func teamPicked() { if TeamColors.ready.indices.contains(team.indexOfSelectedItem) { wearTeam(TeamColors.ready[team.indexOfSelectedItem].1) } }
+    @objc private func wellPicked() {
+        func hex(_ w: NSColorWell) -> Int { guard let c = w.color.usingColorSpace(.sRGB) else { return 0 }; return [(c.redComponent, 16), (c.greenComponent, 8), (c.blueComponent, 0)].reduce(0) { $0 | Int((min(1, max(0, $1.0)) * 255).rounded()) << $1.1 } }
+        wearTeam(.init(first: hex(wells[0]), second: hex(wells[1])))
+    }
+    private func wearTeam(_ c: TeamColors) {
+        c.save(app.defaults)
+        app.wear(app.view.theme); stocked = "" // the small picture of it as well
+        app.view.refresh(); refresh(); app.today.refresh()
+    }
     @objc private func tryIt() { app.tryCarrying() }
 
-    /// Taking a site off asks once, with your own words, because that is the moment they are for.
-    func block(_ typed: String, sure: ([String]) -> Bool) {
-        let was = app.blocker.sites, new = Blocker.read(typed), gone = was.filter { !new.contains($0) }
-        if !gone.isEmpty, !sure(gone) { app.blocker.set(was + new.filter { !was.contains($0) }) } else { app.blocker.set(new) }
-        if app.blocker.sites.contains(where: { !was.contains($0) }) { app.focus.askPermission() }
-    }
-    private func sure(_ gone: [String]) -> Bool {
-        let a = NSAlert()
-        a.messageText = "Unblock \(gone.map { Focus.site($0).name }.joined(separator: ", "))?"
-        a.informativeText = app.blocker.words
-        a.addButton(withTitle: "Keep Blocked")
-        a.addButton(withTitle: "Unblock")
-        a.window.level = .modalPanel
-        return a.runModal() == .alertSecondButtonReturn
-    }
     func controlTextDidEndEditing(_ note: Notification) {
         let f = note.object as? NSTextField
         // Return is done with it, so the arrow keys pick themes again.
@@ -395,12 +415,9 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate, NSMenuDelegate {
             guard typed != app.defaults.string(forKey: "you.name") ?? "" else { return }
             app.defaults.set(typed, forKey: "you.name")
             app.today.refresh()
-        } else if f === words.field {
-            app.blocker.words = words.field.stringValue
-            words.field.stringValue = app.blocker.words
-        } else if f === blocked.field {
-            let typed = blocked.field.stringValue
-            DispatchQueue.main.async { [weak self] in guard let self else { return }; block(typed, sure: sure); refresh() }
+        } else if f === why.field {
+            app.purposeInMind = why.field.stringValue
+            why.field.stringValue = app.purposeInMind
         } else {
             app.setPresets(parsePresets(presets.field.stringValue))
             presets.field.stringValue = presetMinutes.map(String.init).joined(separator: ", ")

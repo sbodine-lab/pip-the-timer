@@ -34,7 +34,7 @@ func paths() {
             Calls.pretend = false
             var (d, mac) = first, said = 0, seen = [false, false]
             d.model.onChange = changed; d.model.onFinish = finished // a path that quits takes them away
-            d.model.reset(); d.reload(); d.game.worldChoice = .plain; d.game.onBreak = false; d.view.praise = nil; d.today.note = nil
+            d.model.reset(); d.reload(); d.game.holidays = false; d.game.onBreak = false; d.view.praise = nil; d.today.note = nil
             /// Looks at both places after everything that happens, like someone would.
             func look(_ d: AppDelegate) {
                 let now = [d.view.praise, d.today.note].map { $0?.contains(longest) == true }
@@ -49,7 +49,8 @@ func paths() {
             look(d)
             check(d.game.sessions.count - n, seconds == nil ? 0 : 1, "buildings, \(name)")
             if let seconds { check(d.game.sessions.last!.seconds, seconds, "its length, \(name)"); check(d.game.sessions.last!.flag, flag, "a flag, \(name)") }
-            if d === first.0, seconds != nil, !comes, told.0 != told.1 { check(d.today.window?.isVisible ?? false, false, "Today stays closed, \(name)") }
+            if d === first.0, seconds != nil, !comes, told.0 != told.1, !d.resting { // a break has a page of its own
+                check(d.today.window?.isVisible ?? false, false, "Today stays closed, \(name)") }
             check(d.sounds.ringing, false, "quiet, \(name)")
             check(d.model.finished, false, "nothing waits, \(name)")
             check(PaperWindows.key == nil, true, "the keyboard is back, \(name)")

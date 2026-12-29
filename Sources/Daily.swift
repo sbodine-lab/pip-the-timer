@@ -11,16 +11,16 @@ struct Daily: Equatable {
     var front: Bool { ["tea", "stack", "fishing", "laundry"].contains(id) }
 
     static let all = [
-        Daily(id: "planes", line: "Pip Air, cleared for takeoff."), Daily(id: "whalehat", line: "A WHALE IN A PARTY HAT."), Daily(id: "tea", line: "Somebody's tea. Still warm."),
+        Daily(id: "planes", line: "Pip Air, cleared for takeoff."), Daily(id: "whalehat", line: "A whale in a party hat."), Daily(id: "tea", line: "Somebody's tea. Still warm."),
         Daily(id: "pink", line: "A little pink glow tonight.", when: .night), Daily(id: "kites", line: "Good wind today."), Daily(id: "stack", line: "They've got this."),
         Daily(id: "close", line: "Came in for a closer look."), Daily(id: "ducks", line: "My marching band is here."), Daily(id: "hats", line: "It's raining hats. Catch one."),
-        Daily(id: "cloudpip", line: "MOM? Oh, it's a cloud.", when: .day), Daily(id: "cats", line: "Best view in town."), Daily(id: "moonface", line: "The moon is keeping us company.", when: .night),
-        Daily(id: "parade", line: "Everybody out. Parade time."), Daily(id: "balloons", line: "Wait for meeeee."), Daily(id: "fishing", line: "I hope we catch a mermaid."),
+        Daily(id: "cloudpip", line: "Mom? Oh, it's a cloud.", when: .day), Daily(id: "cats", line: "Best view in town."), Daily(id: "moonface", line: "The moon is keeping us company.", when: .night),
+        Daily(id: "parade", line: "Everybody out. Parade time."), Daily(id: "balloons", line: "Wait for me."), Daily(id: "fishing", line: "I hope we catch a mermaid."),
         Daily(id: "shades", line: "Bright out.", when: .day), Daily(id: "taxis", line: "Taxis only today."), Daily(id: "rope", line: "One careful step at a time."),
-        Daily(id: "pipper", line: "I'M IN SPACE.", when: .night), Daily(id: "bubbles", line: "Mind the roofs."), Daily(id: "laundry", line: "Wash day."),
-        Daily(id: "giant", line: "Just looking."), Daily(id: "storm", line: "Tiny cloud. BIG feelings."), Daily(id: "twobows", line: "A rainbow with a best friend.", when: .day),
+        Daily(id: "pipper", line: "Hello from space.", when: .night), Daily(id: "bubbles", line: "Mind the roofs."), Daily(id: "laundry", line: "Wash day."),
+        Daily(id: "giant", line: "Just looking."), Daily(id: "storm", line: "Tiny cloud. Big feelings."), Daily(id: "twobows", line: "A rainbow with a best friend.", when: .day),
         Daily(id: "snail", line: "Go, tiny friend, GO."), Daily(id: "hi", line: "A wave just for you."), Daily(id: "peek", line: "A little hello before bed.", when: .night),
-        Daily(id: "music", line: "I know this one. La la LAAAA."), Daily(id: "ball", line: "Whose is this?"), Daily(id: "crown", line: "The tallest one gets the crown."),
+        Daily(id: "music", line: "I know this one. La la la."), Daily(id: "ball", line: "Whose is this?"), Daily(id: "crown", line: "The tallest one gets the crown."),
     ]
     /// Days turn over at four in the morning, like everywhere here. Each time round starts a bit further on.
     static func on(_ date: Date, in zone: TimeZone = .current) -> Daily {
@@ -36,17 +36,24 @@ struct Daily: Equatable {
     /// What a tap says. A few things are different on the moon.
     func line(_ w: Weather) -> String {
         guard w.space else { return line }
-        return ["kites": "Space kites. SPACE KITES.", "cloudpip": "That rock looks familiar.", "storm": "Somebody's lost cloud.", "twobows": "Two rainbows in orbit."][id] ?? line
+        return ["kites": "Space kites.", "cloudpip": "That rock looks familiar.", "storm": "Somebody's lost cloud.", "twobows": "Two rainbows in orbit."][id] ?? line
     }
 
     /// Something real that is going on takes the day's place. Whoever knows about those says so here.
     static var moment: (Date) -> Moment? = { _ in nil }
+    /// What is in the news, from whoever reads it.
+    static var news: () -> [Story] = { [] }
+    static var offices: () -> [Office] = { [] }
 }
 
 /// Who and what is in the town today that nobody built.
 struct Visitors: Equatable {
     struct Stay: Equatable { var guest: Guest, line: String }
     var guests: [Stay] = [], small: Daily?, moment: Moment?
+    /// What is in the news, in front of the houses.
+    var news: [Story] = []
+    /// The companies you are after, in the city they are in.
+    var offices: [Office] = []
     /// What Pip has on, for when he is somewhere else in the picture.
     var wearing: [String] = []
     static let none = Visitors()
@@ -54,7 +61,9 @@ struct Visitors: Equatable {
 extension Game {
     var visitors: Visitors {
         let date = now(), moment = Daily.moment(date)
-        return Visitors(guests: guests, small: moment == nil ? Daily.on(date) : nil, moment: moment, wearing: wearing)
+        // A night everybody watches has a scene of its own, before whatever else is in the news.
+        let night = moment.flatMap { m in m.scene.map { Story($0, m) } }, news = Daily.news(), all = (night.map { [$0] } ?? []) + news.filter { $0.scene != night?.scene }
+        return Visitors(guests: guests, small: moment == nil || night != nil ? Daily.on(date) : nil, moment: night == nil ? moment : nil, news: Array(all.prefix(3)), offices: Daily.offices(), wearing: wearing)
     }
 }
 

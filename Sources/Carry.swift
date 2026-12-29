@@ -65,7 +65,9 @@ final class RealHands: Hands {
 /// Touch the mouse or any key and Pip lets go.
 final class Carrier {
     /// `look` is how Pip feels about where you were.
-    struct Words { var title: String, reason: String, look = Mood.doubt }
+    struct Words { var title: String, reason: String, look = Mood.doubt
+        /// How long the words stay up.
+        var stays = 5.0 }
     /// `wait` is for a quiet moment, `reach` on the way to the pointer, `carry` with it in hand.
     enum Step { case none, wait, reach, carry, tell, leave }
     /// Whether this is the moment, asked again until it is: never any more, not yet, or once your hands have been still for so many seconds.
@@ -79,7 +81,7 @@ final class Carrier {
     private(set) var step = Step.none
     private var stage: NSView?, bubble: NSView?, pip: PipView?, link: CADisplayLink?, last: CFTimeInterval?, clock: Timer?
     private var x = Spring(0), y = Spring(0), grow = Spring(1), lean = Spring(0, pull: 14)
-    private var since = 0.0, touches = 0, takes = true
+    private var since = 0.0, touches = 0, takes = true, stays = 5.0
     private var patience = 0.0, ready: () -> Moment = { .never }
     /// The checks have their own clock for the waiting.
     var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
@@ -96,10 +98,12 @@ final class Carrier {
     /// `takes` is whether Pip may have the pointer. `target` is asked again on the way, because the window may only be coming up.
     /// Until it starts, `when` is asked whether it still should. It is dropped after `patience` seconds without a good moment.
     func show(_ words: Words, from home: NSRect, takes: Bool, patience: Double = 60, when ready: @escaping () -> Moment = { .still(Carrier.pause) },
-              target: @escaping () -> NSRect?, forWork: (() -> Void)? = nil, open: @escaping () -> Void) {
+              target: @escaping () -> NSRect?, forWork: (() -> Void)? = nil, acts: [(title: String, run: () -> Void)] = [], open: @escaping () -> Void) {
         gone()
+        let acts = acts.isEmpty ? forWork.map { [("This is for work", $0)] } ?? [] : acts
+        stays = words.stays
         self.home = home; self.takes = takes; self.target = target; self.open = open; self.patience = patience; self.ready = ready
-        made = { [weak self] in self?.build(words, forWork) }
+        made = { [weak self] in self?.build(words, acts) }
         since = now()
         step = .wait
         // In every mode, or an open menu would hold it up.
@@ -152,7 +156,7 @@ final class Carrier {
         return NSPoint(x: min(max(mid.x, area.minX + Self.grip.x), area.maxX - Self.size.width + Self.grip.x), y: min(max(mid.y, area.minY + Self.grip.y), area.maxY - 24))
     }
 
-    private func build(_ words: Words, _ forWork: (() -> Void)?) {
+    private func build(_ words: Words, _ acts: [(title: String, run: () -> Void)]) {
         let p = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
         p.level = .statusBar; p.hidesOnDeactivate = false; p.isReleasedWhenClosed = false; p.animationBehavior = .none
@@ -177,11 +181,16 @@ final class Carrier {
         let stack = NSStackView(views: [text(words.title, 17, .bold, .labelColor), text(words.reason, 13, .medium, .secondaryLabelColor)].filter { !$0.stringValue.isEmpty })
         stack.orientation = .vertical
         stack.spacing = 3
-        if let forWork {
-            stack.addArrangedSubview(BubbleButton("This is for work", filled: false) { [weak self] in self?.leave(); forWork() })
+        if !acts.isEmpty {
+            let row = NSStackView(views: acts.enumerated().map { i, a in
+                let run = { [weak self] in self?.leave(); a.run() }
+                return acts.count > 1 && i == 0 ? Pill(a.title, press: run) as NSView : BubbleButton(a.title, filled: false, press: run)
+            })
+            row.spacing = 6
+            stack.addArrangedSubview(row)
             stack.setCustomSpacing(6, after: stack.views[stack.views.count - 2])
         }
-        stack.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: forWork == nil ? 14 : 8, right: 0)
+        stack.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: acts.isEmpty ? 14 : 8, right: 0)
         stack.translatesAutoresizingMaskIntoConstraints = false
         let card = Card()
         card.translatesAutoresizingMaskIntoConstraints = false
@@ -241,7 +250,7 @@ final class Carrier {
             guard let self, step == .tell else { return }
             // Long enough to read, or until you are working again.
             let t = Self.now - since, over = panel?.frame.contains(hands.place) == true && hands.moved < t
-            if t > (over ? 9 : 5) || t > 0.6 && !over && hands.pressed < 0.25 { leave() }
+            if t > (over ? max(9, stays) : stays) || t > 0.6 && !over && hands.pressed < 0.25 { leave() }
         }
     }
     private static var pop: CAAnimation {

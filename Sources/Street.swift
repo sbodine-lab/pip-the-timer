@@ -13,17 +13,22 @@ final class StreetView: NSView, Drifts {
         Feel.enter(Array(plots[n...]), step: 0.05, rise: 0)
     }
 
-    init(_ sessions: [Session], plots: Int, prize: String?, width: CGFloat, oneRow: Bool = false, snowy: Bool = false, present: Int? = nil) {
+    /// In the welcome: what was picked so far. A press takes one away again.
+    private let picked: Bool
+    private var standing: [Session] = []
+    init(_ sessions: [Session], plots: Int, prize: String?, width: CGFloat, oneRow: Bool = false, snowy: Bool = false, present: Int? = nil, picked: Bool = false) {
+        self.picked = picked
         let built = Array(sessions.suffix(prize == nil ? 12 : 11))
         let count = built.count + plots + (prize == nil ? 0 : 1)
         // Up to five in one row, then two or three rows of the same length.
         let rows = count <= 5 || oneRow ? 1 : count <= 8 ? 2 : 3, columns = Int((Double(count) / Double(rows)).rounded(.up))
-        let side = min(oneRow ? 92 : count <= 2 ? 150 : 128, width / CGFloat(columns)), step = side * 0.72
+        let side = min(picked ? 74 : oneRow ? 92 : count <= 2 ? 150 : 128, width / CGFloat(columns)), step = side * 0.72
         // Nothing built yet, so no room is needed above the grass.
-        let height = (built.isEmpty ? side * 0.62 : side) + step * CGFloat(rows - 1)
+        let height = (built.isEmpty && !picked ? side * 0.62 : side) + step * CGFloat(rows - 1)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
         widthAnchor.constraint(equalToConstant: width).isActive = true
         heightAnchor.constraint(equalToConstant: height).isActive = true
+        standing = built
         for i in 0..<count {
             let row = i / columns, inRow = min(columns, count - row * columns)
             let spot = NSRect(x: (width - side * CGFloat(inRow)) / 2 + side * CGFloat(i % columns), y: step * CGFloat(rows - 1 - row), width: side, height: side)
@@ -45,9 +50,9 @@ final class StreetView: NSView, Drifts {
             let v = Picture(i < built.count ? built[i].icon : prize!, spot, snowy, grounded: true)
             if i < built.count {
                 let s = built[i]
-                v.toolTip = "\(s.label), \(spoken((s.seconds / 60).rounded() * 60)), \(s.at.formatted(date: .omitted, time: .shortened))"
+                v.toolTip = picked ? "\(s.label), press to take it away" : "\(s.label), \(spoken((s.seconds / 60).rounded() * 60)), \(s.at.formatted(date: .omitted, time: .shortened))"
                 v.menu = NSMenu()
-                v.menu!.addItem(ActionItem("Remove this session") { [weak self] in self?.onRemove(s) })
+                v.menu!.addItem(ActionItem(picked ? "Remove “\(s.label)”" : "Remove this session") { [weak self] in self?.onRemove(s) })
             }
             addSubview(v)
             if i < built.count, built[i].flag { addSubview(Picture("flag", spot, snowy)) }
@@ -55,7 +60,7 @@ final class StreetView: NSView, Drifts {
         }
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel("\(built.count) built, \(plots) to go")
+        setAccessibilityLabel(picked ? "Your street: " + (built.isEmpty ? "empty" : built.map(\.label).joined(separator: ", ")) : "\(built.count) built, \(plots) to go")
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
@@ -90,7 +95,11 @@ final class StreetView: NSView, Drifts {
         PipView.sound(.tap)
         touch(near: i, held: i)
     }
-    override func mouseUp(with event: NSEvent) { touch(near: plot(at: convert(event.locationInWindow, from: nil)), held: nil) }
+    override func mouseUp(with event: NSEvent) {
+        let i = plot(at: convert(event.locationInWindow, from: nil)), was = held
+        touch(near: i, held: nil)
+        if picked, let i, i == was, i < standing.count { onRemove(standing[i]) }
+    }
 
     private final class Shade: NSView {
         private let strong: Bool

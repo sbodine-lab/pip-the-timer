@@ -40,12 +40,14 @@ extension Game {
         var time: [String: Double] = [:]
         for s in mine { time[s.icon, default: 0] += s.seconds }
         // What it looked like out there when the last one was built, but in good weather. The night of the last day is still that day,
-        // so its month and its world are the ones from before midnight.
+        // so its month and its holiday are the ones from before midnight.
         let part = day(of: sessions[last]).split(separator: "-").compactMap { Int($0) }
         let noon = calendar.date(from: DateComponents(year: part[0], month: part[1], day: part[2], hour: 12)) ?? at, was = now
         now = { noon }
         defer { now = was }
-        var sky = Weather(at, holiday: holiday, world: world) // the world of its month
+        // Where the town was then, as far as it had come.
+        let then = stop(of: sessions[last]), there = stops[then].place
+        var sky = Weather(at, holiday: holiday, world: there).with(Progress(there, sessions[...last].filter { stop(of: $0) == then }.count))
         sky.rain = false
         let name = DateFormatter()
         name.timeZone = calendar.timeZone

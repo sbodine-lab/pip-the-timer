@@ -10,7 +10,7 @@ enum Sfx: Int, CaseIterable {
 
 /// What plays when time is up. This is the only real sound in the app.
 enum Alarm: String, CaseIterable {
-    case chime, marimba, bowl, harp, jingle
+    case chime, marimba, bowl, harp, cuckoo, jingle
     var title: String { rawValue.capitalized }
 }
 
@@ -59,6 +59,9 @@ final class SoundBoard {
             loadAlarm()
         }
     }
+
+    /// How high Pip's own two knocks are. That goes with how he talks.
+    var voice = 1.0 { didSet { if voice != oldValue { let v = voice; queue.async { [self] in clicks[.pip] = (0..<Self.takes(.pip)).compactMap { Self.player(Self.samples(.pip, take: $0, voice: v)) } } } } }
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -128,7 +131,7 @@ final class SoundBoard {
 
     static let rate = 44_100.0
 
-    static func samples(_ sfx: Sfx, take: Int = 0) -> [Double] {
+    static func samples(_ sfx: Sfx, take: Int = 0, voice: Double = 1) -> [Double] {
         guard let taps = recipes[sfx] else { return moment(sfx, take) }
         var seed: UInt32 = 0x9E37_79B9 &+ UInt32(take) &* 7919 &+ UInt32(sfx.rawValue) &* 104_729
         func random() -> Double { // -1 to 1
@@ -139,7 +142,7 @@ final class SoundBoard {
         var out = [Double](repeating: 0, count: Int((taps.map(\.at).max()! + 0.06) * rate))
         for (n, tap) in taps.enumerated() {
             // No two takes are hit in quite the same place, at the same moment or equally hard.
-            let pitch = tap.pitch * (1 + 0.025 * random()), gain = tap.gain * (1 + 0.12 * random())
+            let pitch = tap.pitch * voice * (1 + 0.025 * random()), gain = tap.gain * (1 + 0.12 * random())
             let start = tap.at + (n > 0 ? 0.002 * random() : 0), place = (0..<modes.count).map { _ in 1 + 0.25 * random() }
             let rise = 0.0006 + 0.002 * tap.soft // a rounded beginning, still too fast to feel late
             var a = 0.0, b = 0.0
@@ -222,6 +225,10 @@ final class SoundBoard {
             let string = [(1.0, 1.0, 0.42), (2.0, 0.22, 0.24), (3.0, 0.07, 0.12)]
             (length, level) = (2, 0.085)
             notes = [293.66, 392, 440, 587.33, 783.99].enumerated().map { note($1, at: Double($0) * 0.1, string, attack: 0.008) }
+        case .cuckoo: // two soft notes on a small wooden pipe, and once more from further off
+            let pipe = [(1.0, 1.0, 0.24), (2.0, 0.05, 0.12), (3.0, 0.05, 0.08)]
+            (length, level) = (1.9, 0.16)
+            notes = [(659.25, 0.0, 1.0), (523.25, 0.24, 1), (659.25, 0.86, 0.5), (523.25, 1.1, 0.5)].map { f, at, k in let n = note(f, at: at, pipe, attack: 0.03); return { k * n($0) } }
         case .jingle: // the last line of the old song, on a music box, with one shake of the bells
             let beat = 0.23, box = [(1.0, 1.0, 0.34), (2.0, 0.14, 0.2), (3.0, 0.04, 0.1)]
             let song: [(Double, Double)] = [(0, 659.25), (1, 783.99), (2, 523.25), (3.5, 587.33), (4, 659.25)]

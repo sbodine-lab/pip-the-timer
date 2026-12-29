@@ -56,18 +56,8 @@ extension Game {
     }
 }
 
-/// Two items for the menu under the town's name.
+/// The guest book, for the menu under the town's name.
 enum TownMenu {
-    /// The worlds that can be picked.
-    static func world(_ app: AppDelegate) -> NSMenuItem { world(app.game) { [weak app] in app?.setWorld($0) } }
-    static func world(_ g: Game, set: @escaping (WorldChoice) -> Void) -> NSMenuItem {
-        let sub = NSMenu(), all = g.worldChoices
-        for c in all {
-            if c == .christmas || c == all.dropFirst().first, sub.items.last?.isSeparatorItem == false { sub.addItem(.separator()) }
-            sub.addItem(ActionItem(c == .year ? "Changes with the Year" : c.title, on: c == g.worldChoice) { set(c) })
-        }
-        return item("World", sub)
-    }
     /// Everyone you met. Picking one asks them back, and picking them again says goodbye. Nothing at all while the book is empty.
     static func guestBook(_ app: AppDelegate) -> NSMenuItem? {
         guestBook(app.game) { [weak app] who in

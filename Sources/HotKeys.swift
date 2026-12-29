@@ -4,6 +4,8 @@ import Carbon.HIToolbox
 enum HotKeys {
     /// The checks press them themselves, and leave the real keys to the real app.
     static var listens = true
+    /// Hears them without taking them from anyone else.
+    static var takes = true
     static func press(_ id: UInt32) { handlers[id]?() }
     private static var handlers: [UInt32: () -> Void] = [:]
     private static var refs: [EventHotKeyRef?] = []
@@ -19,6 +21,7 @@ enum HotKeys {
             HotKeys.handlers[id.id]?()
             return noErr
         }, 1, &spec, nil, nil)
+        guard takes else { return }
         for (i, key) in keys.enumerated() {
             let id = UInt32(i + 1)
             var ref: EventHotKeyRef?

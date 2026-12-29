@@ -14,7 +14,7 @@ private func item(_ title: String, _ link: String = "https://example.com/a/1", _
 private func titles(_ d: Data, _ f: Feed = made) -> [String] { Paper.read(d, f, noon).map(\.title) }
 
 func paper() {
-    reading(); hostile(); times(); straight(); mixing(); asking(); days()
+    reading(); hostile(); times(); straight(); mixing(); talking(); asking(); days()
 }
 
 private func reading() {
@@ -54,7 +54,7 @@ private func hostile() {
     var part = made; part.only = ["money"]; check(Paper.safe("https://example.com/money/1", part) != nil, true, "the part asked for"); check(Paper.safe("https://example.com/moneyball/1", part), nil, "and no other")
     for (to, ok) in [("https://example.com/b", true), ("https://feeds.example.com/b", true), ("http://example.com/b", false), ("https://evil.net/b", false), ("file:///etc/passwd", false), ("ftp://example.com/b", false), ("https://example.com:81/b", false)] { check(Fetch.follows(URL(string: to), made), ok, "sent on to \(to)") }
     for f in Feed.all { check(URL(string: f.url)?.scheme, "https", "\(f.source) is asked safely") }
-    for t in Topic.allCases { let n = Set(Feed.all.filter { $0.topic == t }.map(\.source)).count; check((2...4).contains(n), true, "\(t) has a few sources, not \(n)") }
+    for t in Topic.allCases { let n = Set(Feed.all.filter { $0.topic == t }.map(\.source)).count; check((2...6).contains(n), true, "\(t) has a few sources, not \(n)") }
     let c = Fetch.quiet, r = Fetch.request(URL(string: made.url)!)
     check(c.httpCookieStorage == nil && !c.httpShouldSetCookies && c.urlCache == nil && c.urlCredentialStorage == nil && c.identifier == nil, true, "no cookies and nothing kept"); check(c.timeoutIntervalForResource, 8, "eight seconds")
     check(r.allHTTPHeaderFields?.keys.sorted(), ["Accept", "Accept-Language", "User-Agent"], "says as little as it can"); check(r.value(forHTTPHeaderField: "User-Agent"), "NewsReader/1.0", "a name like any other"); check(r.url?.query, nil, "and nothing in the address")
@@ -97,6 +97,30 @@ private func mixing() {
     check(twins.count, 3, "the same story once"); check(twins.first?.source, "a", "from whoever had it last")
     let link = URL(string: "https://example.com/1?a")!, one = Headline(title: "Town bank buys the mill", link: link, source: "a", at: noon, topic: .business), again = Headline(title: "Something else entirely now", link: URL(string: "https://example.com/1?b")!, source: "a", at: noon, topic: .world)
     check(Paper.same(one, again), true, "one link, one story"); check(Paper.mix([], now: noon), [], "nothing from nothing")
+}
+
+/// The line under a headline, what a story looks like in the town, and which ones everybody has.
+private func talking() {
+    func gist(_ s: String, _ tag: String = "description") -> String { Paper.read(rss(item("Town bank buys the old mill", "https://example.com/a", "Wed, 20 Jan 2027 10:00:00 GMT", "<\(tag)>\(s)</\(tag)>")), made, noon).first?.gist ?? "nothing read" }
+    check(gist("<![CDATA[<img src='a.jpg'/><p>The bank paid two million for the mill, which has stood empty since 1998.</p>]]>"), "The bank paid two million for the mill, which has stood empty since 1998.", "a line under it, without its codes")
+    check(gist("The mill&amp;apos;s owner says he&amp;#039;ll keep the wheel turning."), "The mill's owner says he'll keep the wheel turning.", "even when it was coded twice"); check(gist("It has stood empty since the last baker left it.", "summary"), "It has stood empty since the last baker left it.", "Atom too")
+    check(gist("Town bank buys the old mill"), "", "not the headline again"); check(gist("The bank paid two million for the mill, which […]"), "", "no half sentence"); check(gist("The post Town bank buys the old mill appeared first on The Pip Post."), "", "no small print"); check(gist(String(repeating: "word ", count: 200)), "", "and no whole article")
+    var n = 0
+    func h(_ title: String, _ topic: Topic, _ source: String = "a", _ gist: String = "", _ hours: Double = 1) -> Headline { n += 1; return Headline(title: title, link: URL(string: "https://\(source).com/\(n)")!, source: source, at: noon.addingTimeInterval(-hours * 3600), topic: topic, gist: gist) }
+    let looks: [(String, Topic, Scene)] = [("Nvidia to hire first-ever compliance officer after scandal", .business, .chip), ("Jimmy Kimmel returns to late night with a new contract", .culture, .latenight), ("Singer announces a new album and a world tour", .culture, .concert), ("Senate votes on the budget bill", .politics, .capitol),
+        ("President vetoes the bill", .politics, .pen), ("Stocks rise to a record as rates fall", .business, .bull), ("Dow slips on worries about trade", .business, .bear), ("Two banks agree to a merger", .business, .deal), ("Judge rules against the company in antitrust trial", .business, .gavel), ("Records from the Epstein files are released", .politics, .files),
+        ("Actress gets engaged in Paris", .culture, .star), ("Avengers movie tops the box office", .culture, .premiere), ("OpenAI shows a new model", .technology, .robot), ("NASA picks a crew for the moon", .science, .rocket), ("Knicks win in overtime", .sports, .trophy), ("Fed holds interest rates", .business, .coins), ("Tesla recalls a truck", .business, .car), ("Leaders meet in Cuba", .world, .globe), ("A quiet afternoon for everybody", .science, .stand), ("A quiet afternoon for everybody", .politics, .podium)]
+    for (t, topic, want) in looks { check(Scene.of(h(t, topic)), want, t) }
+    for t in ["Actor dead at 50", "Six killed in a storm", "Singer dies at 79", "Man charged with assault"] { check(Scene.isGrim(h(t, .culture)), true, "not in the town: \(t)") }
+    check(Scene.isGrim(h("A calm headline about the coast", .world, "a", "Two people were killed on Monday.")), true, "nor when the line under it says so"); check(looks.allSatisfy { !Scene.isGrim(h($0.0, $0.1)) }, true, "the others can be")
+    let many = (0..<20).map { h("Plain story number \($0) on gardens\($0) and bridges\($0)", .world, "s\($0 % 3)") }
+    let one = h("Singapore charges Megaspeed over transfers of Nvidia chips", .business, "a", "", 9), two = h("Megaspeed charged in Singapore for illegal transfer of Nvidia chips", .world, "b", "", 10), sad = h("Harbor ferry disaster kills nine in Portville", .world, "a"), sad2 = h("Nine dead in Portville harbor ferry disaster", .world, "b"), film = h("New film opens in cinemas", .culture, "c", "", 30)
+    let all = many + [one, two, sad, sad2, film], talk = Talk.others(all)
+    check(talk[one.link] ?? [], ["b"], "two newsrooms have it"); check(talk[two.link] ?? [], ["a"], "and both know"); check(talk[many[0].link] == nil && talk[film.link] == nil, true, "not the ones nobody else has")
+    check(Paper.mix(all.filter { $0.topic == .business || $0.topic == .world }, now: noon, talk: talk).contains(one), true, "it makes the page")
+    let town = Paper.scenes(all, now: noon, talk: talk); check(town.first?.scene, .chip, "what everybody talks about stands first"); check(town.contains { $0.scene == .premiere }, true, "then another topic"); check(town.count <= 3 && Set(town.map(\.scene)).count == town.count, true, "three at most, all different"); check(town.contains { $0.line.contains("Portville") }, false, "nothing sad")
+    check(Paper.scenes([], now: noon, talk: [:]), [], "nothing on a quiet day"); check(Paper.mix([h("Older story of the big premiere", .culture, "a", "", 100)], now: noon).count, 1, "pop culture is talked about for longer")
+    for s in Scene.allCases { check(TownArt.image(s.art, Weather(noon)) != nil, true, "a picture of \(s)") }
 }
 
 /// Who is asked, and when. The loader here only counts.
@@ -151,8 +175,10 @@ private func days() {
         for s in list { let n = s.split(separator: "-").map { Int($0)! }, w = c.component(.weekday, from: at(n[0], n[1], n[2])); check((2...6).contains(w), true, "\(s) is a weekday"); if name == "Fed" { check(w, 4, "\(s) is a Wednesday") } }
     }
     check(Set(Moments.jobs.map { $0.prefix(7) }).count, 12, "jobs every month"); check(Set(Moments.prices.map { $0.prefix(7) }).count, 12, "inflation every month")
-    var seen = Set<String>(), day = at(2028, 2, 1); while day < at(2040, 1, 1) { if let m = Moments.on(day, for: all, in: c.timeZone) { seen.insert(String(m.id.prefix { $0 != "-" })) }; day = c.date(byAdding: .day, value: 1, to: day)! }
+    var seen = Set<String>(), day = at(2028, 4, 1); while day < at(2040, 1, 1) { if let m = Moments.on(day, for: all, in: c.timeZone) { seen.insert(String(m.id.prefix { $0 != "-" })) }; day = c.date(byAdding: .day, value: 1, to: day)! }
     check(seen, ["congress", "election", "earnings"], "later only what goes by rule")
+    for n in Moments.nights { let p = n.day.split(separator: "-").map { Int($0)! }; check(c.component(.weekday, from: at(p[0], p[1], p[2])), 1, "\(n.id) on a Sunday"); check(Moments.on(at(p[0], p[1], p[2]), for: [.culture], in: c.timeZone)?.scene, n.scene, n.line) }
+    check(line(at(2027, 2, 14), [.sports]), "The Super Bowl is today.", "for sports too"); check(line(at(2027, 3, 14), [.sports, .business]), "", "but not the Oscars")
     let m = Moments.on(at(2027, 1, 27), for: all, in: c.timeZone)!; check(m.id, "fed-2027-01-27", "a name for the day"); check(m.link.host, "www.federalreserve.gov", "the official page"); check(m.look, .lights, "lights on the bank"); check(m.date, at(2027, 1, 27, 14), "at two in Washington")
 }
 
@@ -168,13 +194,14 @@ func paperPictures(_ d: AppDelegate, _ shoot: (NSWindow, String) -> Void) {
         asked += 1
         let i = Int(f.url.split(separator: "/").last!)!, n = news[i]
         if hold { return }
-        done(answers ? .data(rss(item(n.1, "https://example.com/story/\(i)", stamp.string(from: clock().addingTimeInterval(-n.3 * 3600))))) : .nothing)
+        done(answers ? .data(rss(item(n.1, "https://example.com/story/\(i)", stamp.string(from: clock().addingTimeInterval(-n.3 * 3600)), "<description>The people involved said so on Monday, and a longer meeting about what comes next is planned for the spring.</description>"))) : .nothing)
     }
     d.openPage = { opened.append($0) }
     func all<T: NSView>(_: T.Type) -> [T] { func f(_ v: NSView) -> [T] { ((v as? T).map { [$0] } ?? []) + v.subviews.flatMap(f) }; return f(t.window!.contentView!) }
     func has(_ title: String) -> Bool { all(SoftButton.self).contains { $0.title == title } || all(NSTextField.self).contains { $0.stringValue == title } }
     func press(_ title: String) { if let b = all(SoftButton.self).last(where: { $0.title == title }) { b.fire() } else { check("", title, "a button to press") } }
-    let ask = "Want the paper on your break?"
+    let ask = "Want news on your breaks?"
+    let greets = d.room.greets; d.room.greets = false; defer { d.room.greets = greets } // the day page is what is looked at here
     for k in ["paper.topics", "paper.asked"] { d.defaults.removeObject(forKey: k) }
 
     d.begin("25"); t.show(takeFocus: false); check(has(ask), false, "no question during a session"); check(all(FoldedPaper.self).count, 0, "and no paper")
@@ -187,17 +214,21 @@ func paperPictures(_ d: AppDelegate, _ shoot: (NSWindow, String) -> Void) {
     t.window!.appearance = NSAppearance(named: .darkAqua); shoot(t.window!, "paper-3dark"); t.window!.appearance = nil
     press("Done"); check(has(ask), false, "asked once"); check(all(FoldedPaper.self).count, 1, "the paper lies there"); check(asked, 0, "and nobody was asked yet"); shoot(t.window!, "paper-4folded")
     t.window!.appearance = NSAppearance(named: .darkAqua); shoot(t.window!, "paper-4dark"); t.window!.appearance = nil
-    press("The paper"); check(asked, news.count, "opening it asks"); check(all(HeadlineRow.self).count, 5, "five headlines"); check(has("Enjoy the rest of your break."), true, "and the end"); shoot(t.window!, "paper-5open")
-    let row = all(HeadlineRow.self)[1]; row.feel(near: true, down: false); t.window!.appearance = NSAppearance(named: .darkAqua); shoot(t.window!, "paper-5dark"); t.window!.appearance = nil; row.fire(); check(opened.map(\.path), ["/story/1"], "a click opens the article")
-    press("Done"); check(all(FoldedPaper.self).count, 1, "folded again"); press("The paper"); check(asked, news.count, "not asked twice")
+    press("News"); check(asked, news.count, "opening it asks"); check(all(HeadlineRow.self).count, 5, "five headlines"); shoot(t.window!, "paper-5open")
+    guard all(HeadlineRow.self).count > 1 else { check(0, 2, "headlines to go on with"); (p.load, d.openPage, p.now) = saved; p.feeds = Feed.all; return }
+    let row = all(HeadlineRow.self)[1]; row.feel(near: true, down: false); t.window!.appearance = NSAppearance(named: .darkAqua); shoot(t.window!, "paper-5dark"); t.window!.appearance = nil; row.fire(); check(opened, [], "a click stays here"); check(has("Full article"), true, "the short version"); shoot(t.window!, "paper-5story"); press("Next"); t.window!.appearance = NSAppearance(named: .darkAqua); shoot(t.window!, "paper-5storydark"); t.window!.appearance = nil
+    press("Full article"); check(opened.count, 1, "the whole one only when asked for"); for _ in 0..<4 { press("Next") }; check(has("That's the news"), true, "and the end"); shoot(t.window!, "paper-5end"); press("Done"); press("News")
+    press("Done"); check(all(FoldedPaper.self).count, 1, "folded again"); press("News"); check(asked, news.count, "not asked twice")
     // Work begins with the paper open: it goes away, and nothing can get it back.
+    t.open(.town); check(all(TownScene.self).first?.visitors.news.isEmpty, false, "big stories are in the town"); shoot(t.window!, "paper-5town"); if let v = all(TownScene.self).first, let s = v.visitors.news.first { v.open(s.link); check(has("Full article"), true, "and tell you more"); press("Done"); check(all(TownScene.self).count, 1, "back in the town") }
+    t.open(.today); t.read()
     d.begin("25"); check(all(HeadlineRow.self).count, 0, "the paper goes away when work begins"); check(all(FoldedPaper.self).count, 0, "all of it")
     p.now = { clock().addingTimeInterval(4 * 3600) }
     t.read(); p.fetch(); d.togglePause(); t.read(); p.fetch(); check(asked, news.count, "nothing is asked during a session, running or paused"); check(all(HeadlineRow.self).count, 0, "or shown"); d.togglePause()
     d.begin("break"); check(asked, news.count * 2, "a break asks by itself"); check(all(FoldedPaper.self).count, 1, "and the paper is back")
     d.resetTimer(); t.refresh(); check(all(FoldedPaper.self).count, 1, "after a session too"); shoot(t.window!, "paper-6after")
-    answers = false; p.now = { clock().addingTimeInterval(8 * 3600) }; press("The paper"); check(has("No paper today"), true, "nothing came"); shoot(t.window!, "paper-7none"); press("Done")
-    hold = true; p.now = { clock().addingTimeInterval(12 * 3600) }; press("The paper"); check(has("On its way"), true, "still coming"); shoot(t.window!, "paper-8waiting"); press("Today"); check(all(FoldedPaper.self).count, 1, "the tab goes back too")
+    answers = false; p.now = { clock().addingTimeInterval(8 * 3600) }; press("News"); check(has("No news today"), true, "nothing came"); shoot(t.window!, "paper-7none"); press("Done")
+    hold = true; p.now = { clock().addingTimeInterval(12 * 3600) }; press("News"); check(has("On its way"), true, "still coming"); shoot(t.window!, "paper-8waiting"); press("Today"); check(all(FoldedPaper.self).count, 1, "the tab goes back too")
     t.window!.close()
     d.settings.show(takeFocus: false); shoot(d.settings.window!, "paper-9settings"); d.settings.window!.close()
     p.topics = []; t.show(takeFocus: false); check(all(FoldedPaper.self).count, 0, "off is off")
@@ -220,9 +251,11 @@ func paperLive() {
     }
     let end = Date(timeIntervalSinceNow: 20)
     while left > 0, Date() < end { wait(0.1) }
-    for t in [[Topic.business, .politics], [.technology, .world, .science, .sports]] {
+    for t in [[Topic.business, .culture], [.politics, .world], [.technology, .science, .sports], Topic.allCases] {
         print("  A page of \(t.map(\.title).joined(separator: ", ")):")
-        for h in Paper.mix(lines.filter { t.contains($0.topic) }, now: Date()) { print("    \(h.title) | \(h.source), \(h.ago(Date())) | \(h.link)") }
+        for h in Paper.mix(lines.filter { t.contains($0.topic) }, now: Date(), talk: Talk.others(lines.filter { t.contains($0.topic) })) { print("    \(Scene.of(h))\(Scene.isGrim(h) ? " (sad)" : "") | \(h.title) | \(h.source), \(h.ago(Date())) | \(h.gist.prefix(90))") }
+        let mine = lines.filter { t.contains($0.topic) }, talk = Talk.others(mine)
+        for s in Paper.scenes(mine, now: Date(), talk: talk) { print("    TOWN \(s.scene): \(s.line) | also at \(talk[s.link] ?? [])") }
     }
     result("feed")
 }

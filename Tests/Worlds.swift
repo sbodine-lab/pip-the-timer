@@ -61,10 +61,10 @@ func worlds(_ folder: String, only: String? = nil) {
             return t
         }
     }
-    func want(_ s: String) -> Bool { only == s || only == nil && !["before", "places"].contains(s) } // those two are for comparing and measuring
+    func want(_ s: String) -> Bool { only == s || only == nil && !["before", "places", "page"].contains(s) } // those two are for comparing and measuring
     /// The first day of a month that is dry, or wet, in this world.
     func day(_ w: World, _ light: String, wet: Bool = false) -> Weather {
-        let m = World.allCases.firstIndex(of: w)! + 1
+        let m = World.allCases.firstIndex(of: w)! % 12 + 1
         let kind: Weather.Light = ["day": .day, "dawn": .dawn, "dusk": .dusk, "night": .night][light]!
         for d in 5...28 { for h in [12, 22, 5, 6, 7, 8, 16, 17, 18, 19, 20, 21] {
             let x = Weather(Calendar.current.date(from: DateComponents(year: 2027, month: m, day: d, hour: h, minute: 30))!, world: w)
@@ -80,12 +80,36 @@ func worlds(_ folder: String, only: String? = nil) {
         for n in [0, 3, 90, 300] { draw("plain-\(n)", Weather(someDay(2026, 7, 14)), n, best: n) }
     }
     if want("all") { for w in World.allCases where w != .christmas { for l in lights { draw("world-\(w.rawValue)-\(l)", day(w, l), live: true, seconds: 6) } } }
+    // For the landing page: a town in each city, with made up companies and made up news.
+    if want("page") {
+        let offices = [("Dream Bank", "office4"), ("AI Lab", "office3-b"), ("The Startup", "office1"), ("Big Tech", "office2")].map { Office(name: $0.0, art: $0.1, line: "", from: "") }
+        let scenes: [[Scene]] = [[.podium, .bull, .latenight], [.concert, .coins, .gavel], [.latenight, .deal, .capitol], [.concert, .star, .trophy], [.chip, .robot, .car], [.concert, .trophy, .podium]]
+        for (i, w) in World.spots.enumerated() {
+            let news = scenes[i].map { x in var m = Moment(id: "x", topic: .business, date: Date(), line: "Stocks close at a record high", link: URL(string: "https://example.com")!, look: .banner); m.scene = x; return Story(x, m) }
+            townPicture("\(folder)/page-\(w.rawValue).png", live: true, seconds: 2) { TownScene(someTown(14), best: 14, size: NSSize(width: 800, height: 600), weather: day([.newyork: .newyork, .chicago: .chicago][w] ?? w, w == .newyork ? "dusk" : "day"), pip: Pip.picture(.happy, []), rising: nil, visitors: Visitors(news: news, offices: offices)) }
+        }
+    }
+    if want("cities") {
+        let names = ["Evercore", "OpenAI", "Goldman Sachs", "Bailey & Company", "McKinsey", "Raymond James"], arts = ["office4", "office3-b", "office2", "office1-c", "office2-b", "office1"]
+        let offices = names.indices.map { Office(name: names[$0], art: arts[$0], line: names[$0], from: "On the list") }
+        let news = [(Scene.chip, Topic.business, "Nvidia to hire first-ever compliance officer"), (.latenight, .culture, "Late night is back"), (.capitol, .politics, "The new Congress begins")].enumerated().map { i, n in Story(Headline(title: n.2, link: URL(string: "https://example.com/\(i)")!, source: "The Pip Post", at: Date(), topic: n.1)) }
+        for w in World.spots {
+            draw("city-\(w.rawValue)-new", day(w, "day"), 1, best: 1, live: true, seconds: 2)
+            draw("city-\(w.rawValue)-day", day(w, "day"), live: true, seconds: 2, Visitors(news: news, offices: Array(offices.prefix(5))))
+            draw("city-\(w.rawValue)-dusk", day(w, "dusk"), 9, best: 9, live: true, seconds: 2, Visitors(news: Array(news.prefix(2)), offices: Array(offices.prefix(2))))
+            draw("city-\(w.rawValue)-night", day(w, "night"), 60, live: true, seconds: 2, Visitors(news: news, offices: offices))
+        }
+        for (i, some) in Scene.allCases.enumerated() where i % 3 == 0 {
+            let three = (0..<3).map { k in var m = Moment(id: "x", topic: .business, date: Date(), line: "One line.", link: URL(string: "https://example.com")!, look: .banner); m.scene = Scene.allCases[(i + k) % Scene.allCases.count]; return Story(m.scene!, m) }
+            draw("news-\(some)", day(World.year[i / 3], i % 2 == 0 ? "day" : "night"), [2, 9, 23, 60][i / 3 % 4], live: true, seconds: 2, Visitors(news: three))
+        }
+    }
     if want("rest") {
         for w in World.allCases { let l = w == .christmas ? Holiday.christmas : nil; draw("still-\(w.rawValue)", { var x = day(w, "day"); x.holiday = l; return x }()); draw("few-\(w.rawValue)", day(w, "day"), 2, best: 2, live: true); draw("many-\(w.rawValue)", day(w, "day"), 300, best: 300, live: true) }
         for w in [World.puddles, .bloom, .railway] { for l in ["day", "night"] { draw("rain-\(w.rawValue)-\(l)", day(w, l, wet: true), live: true, seconds: 0) } }
         for (m, d) in (5...28).map({ (3, $0) }) { let x = Weather(someDay(2027, m, d), world: .puddles); if x.bow { draw("bow-puddles", x, live: true); draw("bow-puddles-glad", x, glad: true, live: true); break } }
         draw("glad-lights", day(.lights, "night"), glad: true, live: true); draw("glad-moon", day(.moon, "day"), glad: true, live: true)
-        for (h, m, d) in [(Holiday.halloween, 10, 31), (.harvest, 11, 26), (.easter, 3, 28), (.valentine, 2, 14), (.lunar, 2, 6), (.july, 7, 4)] { for l in ["day", "night"] { let t = someDay(2027, m, d, l); draw("holiday-\(h)-\(l)", Weather(t, holiday: h, world: World.on(t)), live: true, seconds: 3) } }
+        for (h, m, d) in [(Holiday.halloween, 10, 31), (.harvest, 11, 26), (.easter, 3, 28), (.valentine, 2, 14), (.lunar, 2, 6), (.july, 7, 4)] { for l in ["day", "night"] { let t = someDay(2027, m, d, l); draw("holiday-\(h)-\(l)", Weather(t, holiday: h, world: .campus), live: true, seconds: 3) } }
         // Fireworks burst in a blink, so these are worked out as finely as on a screen.
         for i in 0..<3 { let t = someDay(2027, 7, 4, "night"); townPicture("\(folder)/fireworks-\(i).png", live: true, seconds: 4.4 + Double(i) * 0.5, steps: 300) { TownScene(someTown(23), best: 41, size: size, weather: Weather(t, holiday: .july, world: .camp), pip: nil, rising: nil) } }
         draw("holiday-christmas-beach", Weather(someDay(2026, 12, 20), holiday: .christmas, world: .beach), live: true, seconds: 3)
@@ -136,7 +160,7 @@ func covers() {
     }
     var worst: [String: [String]] = [:]
     for (gi, g) in Guest.all.enumerated() { for n in [2, 11, 23, 90, 300] { for world in World.allCases { autoreleasepool {
-        let m = World.allCases.firstIndex(of: world)! + 1, pal = Guest.all.first { $0.place == .sky && $0 != g }!
+        let m = World.allCases.firstIndex(of: world)! % 12 + 1, pal = Guest.all.first { $0.place == .sky && $0 != g }!
         for second in [false, true] {
             let a = Visitors.Stay(guest: g, line: "here"), b = Visitors.Stay(guest: pal, line: "")
             let t = TownScene(someTown(n), best: 41, size: size, weather: Weather(someDay(2027, m, 15), holiday: world == .christmas ? .christmas : nil, world: world), pip: nil, rising: nil, visitors: Visitors(guests: second ? [b, a] : [a]))

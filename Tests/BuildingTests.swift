@@ -11,13 +11,13 @@ func buildings() {
         let p = TownScene.piece(icon, seconds: Double(minutes) * 60, seed: seed); check(p.name, name, "now: \(icon), \(minutes) min, \(seed)"); check(p.scale, scale, "now: how big")
     }
     // Every one of them has its pictures, for every light and season, as wide as the town thinks they are.
-    var names = Set(DaySize.landmarks)
+    var names = Set(Landmark.all)
     for (icon, _) in Game.buildings { for minutes in [15, 25, 45] { for seed in 0..<3 { names.insert(TownScene.piece(icon, seconds: Double(minutes) * 60, seed: seed).name) } } }
     for n in names.sorted() { for k in ["", "~n", "~s", "~sn"] {
         let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: "Art/town/\(n)\(k).png") as CFURL, nil), p = s.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
         check(abs(Double(p?[kCGImagePropertyPixelWidth] as? Int ?? 0) - TownArt.span(n) * 124) <= 2, true, "a picture of \(n)\(k), as wide as it should be")
     } }
-    for l in DaySize.landmarks { check(Icon.image(l).size.width > 1, true, "an icon of \(l)") }
+    for l in Landmark.all { check(Icon.image(l).size.width > 1, true, "an icon of \(l)") }
 
     // A town from version 9: three finished days, and one that was not.
     let id = "local.simpletimer.tests.buildings", d = UserDefaults(suiteName: id)!
@@ -35,8 +35,8 @@ func buildings() {
     check(old.map { TownScene.piece9("tower", seconds: 1500, seed: Int($0.timeIntervalSince1970)).scale }, g.town.compactMap { t in t.session.map { _ in TownScene.piece(t).scale } }, "each as big as it was")
     // Then ten days of version 10.
     var ago = 20
-    func work(_ n: Int, _ size: DaySize? = nil) { for i in 0..<n { g.now = { at(ago, i) }; if i == 0, let size { g.size = size }; _ = g.finish(worked: 1500, label: Label(name: "Work", icon: "tower")) } }
-    for _ in 0..<10 { check(g.prizeAhead(at(ago)), true, "what is coming is what comes"); work(2, .light); ago -= 1 }
+    func work(_ n: Int, _ goal: Int? = nil) { for i in 0..<n { g.now = { at(ago, i) }; if i == 0, let goal { g.plan(goal) }; _ = g.finish(worked: 1500, label: Label(name: "Work", icon: "tower")) } }
+    for _ in 0..<10 { check(g.prizeAhead(at(ago)), true, "what is coming is what comes"); work(2, 2); ago -= 1 }
     check(Array(landmarks().dropFirst(3)), ["windmill", "fountain", "carousel", "treehouse", "clocktower", "balloon", "wheel", "castle", "windmill", "fountain"], "all eight before one comes again")
     check(Array(g.town.map { "\($0.icon) \(TownScene.piece($0))" }.prefix(stood.count)), stood, "and what stood still stands")
     check(g.sessions.suffix(20).prefix(4).map { TownScene.piece(($0.icon, false, $0)).name }, ["tower-b", "tower-c", "tower", "tower-b"], "the colors take turns, on from the seventh")
@@ -45,8 +45,8 @@ func buildings() {
     g.remove(last); check(landmarks(), Array(all.dropLast()), "one less, and the day is not done"); g.putBack(last); check(landmarks(), all, "back as it was")
     let first = g.sessions[0]; g.remove(first); g.putBack(first); check(g.town.map { TownScene.piece($0).name }, looks, "also from the very start")
     g.load(); check(landmarks(), all, "kept"); check(g.town.map { TownScene.piece($0).name }, looks, "colors too"); check(d.double(forKey: "town.since10"), at(26).timeIntervalSince1970, "the day is only set once")
-    ago = 1; work(2, .light); let mine = landmarks().last!; check(g.prize, mine, "today's own"); g.size = .medium; check(landmarks().count, all.count, "a bigger day is not done yet"); work(2); check(landmarks().last, mine, "and then puts up the same"); check(g.prize, mine, "as it says")
-    ago = 0; g.now = { at(0) }; g.size = .heavy; for i in 0..<3 { g.now = { at(0, i) }; _ = g.finish(worked: 1500) }; let n = landmarks().count; g.size = .light; check(landmarks().count, n + 1, "a smaller day can be done at once"); check(g.town.count, g.sessions.count + n + 1, "with one landmark")
+    ago = 1; work(2, 2); let mine = landmarks().last!; check(g.prize, mine, "today's own"); g.plan(4); check(landmarks().count, all.count, "a bigger day is not done yet"); work(2); check(landmarks().last, mine, "and then puts up the same"); check(g.prize, mine, "as it says")
+    ago = 0; g.now = { at(0) }; g.plan(6); for i in 0..<3 { g.now = { at(0, i) }; _ = g.finish(worked: 1500) }; let n = landmarks().count; g.plan(2); check(landmarks().count, n + 1, "a smaller day can be done at once"); check(g.town.count, g.sessions.count + n + 1, "with one landmark")
     // The day version 10 comes, with the goal met before it did.
     d.removePersistentDomain(forName: id)
     d.set([at(1), at(1, 1), at(0), at(0, 1)].map { ["at": $0.timeIntervalSince1970, "s": 1500.0, "label": "Work", "icon": "tower"] as [String: Any] }, forKey: "game.sessions"); d.set([day(1): 2, day(0): 2], forKey: "game.goals"); d.set(at(0, 2).timeIntervalSince1970, forKey: "town.since10")
@@ -62,7 +62,7 @@ private extension Game {
     func prizeAhead(_ date: Date) -> Bool {
         let id = "local.simpletimer.tests.ahead", d = UserDefaults(suiteName: id)!; d.removePersistentDomain(forName: id); defer { d.removePersistentDomain(forName: id) }
         for k in Backups.keys { d.set(store.object(forKey: k), forKey: k) }
-        let g = Game(defaults: d); g.now = { date }; g.size = .light
+        let g = Game(defaults: d); g.now = { date }; g.plan(2)
         let said = g.prize
         for i in 0..<2 { g.now = { date.addingTimeInterval(Double(i) * 60) }; _ = g.finish(worked: 1500) }
         return g.town.last { $0.session == nil }?.icon == said && g.prize == said

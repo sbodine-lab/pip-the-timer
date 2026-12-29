@@ -106,8 +106,8 @@ private var last: (typed: String, labels: [Label], split: (time: String, aim: St
 private func openAim(_ words: [String]) -> String? {
     let w = words.map { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ",:")) }
     let n = w[0] == "open" || w[0] == "countup" ? 1 : w[0] == "count" && w[1] == "up" ? 2 : 0
-    let things: Set<String> = ["the", "a", "an", "my", "our", "his", "her", "their", "your", "this", "that", "these", "those", "up", "new", "all", "every", "and", "with", "to", "in", "it", "house", "mic", "source", "office", "enrollment"]
-    guard n > 0, words.count > n, !things.contains(w[n]), !words.dropFirst(n).contains(where: { isTime($0) && $0.contains(#/\d/#) }) else { return nil }
+    let things = wordsAims1
+    guard n > 0, words.count > n, !things.contains(w[n]), !words.dropFirst(n).contains(where: { isTime($0) && $0.contains(rxAims1) }) else { return nil }
     return words[n...].joined(separator: " ")
 }
 
@@ -116,23 +116,20 @@ private func joins(_ w: String) -> Bool { w.allSatisfy { "-–—:|>=→•*".co
 
 /// A number in front that says how many or which one, and not how long: "20 pages", "500 words", "2025 taxes", "2nd draft", "10-K analysis".
 private func counts(_ words: ArraySlice<String>) -> Bool {
-    let things: Set<String> = ["pages", "words", "miles", "km", "chapters", "slides", "questions", "problems", "reps", "laps", "pushups", "situps", "pullups", "squats", "lines", "paragraphs", "flashcards", "cards"], w = words.first!.lowercased()
-    return (Double(w) ?? 0) > 180 || words.count > 1 && Double(w) != nil && things.contains(words.dropFirst().first!.lowercased().filter(\.isLetter)) || w.wholeMatch(of: #/\d+(?:st|nd|rd|th|k|-k|d|x\d+)/#) != nil
+    let things = wordsAims2, w = words.first!.lowercased()
+    return (Double(w) ?? 0) > 180 || words.count > 1 && Double(w) != nil && things.contains(words.dropFirst().first!.lowercased().filter(\.isLetter)) || w.wholeMatch(of: rxAims2) != nil
 }
 
 /// Where the time at the end starts: "in 40 min", "until 3pm", "for 30". A number alone is only one when it looks like a length ("essay 45"),
 /// and not when it says which one ("read chapter 30").
 private func lastTime(_ words: [String]) -> Int? {
-    let which: Set<String> = ["chapter", "chapters", "ch", "page", "pages", "p", "pp", "set", "pset", "problem", "problems", "question", "questions", "q", "lecture", "unit", "lesson", "module", "week", "day", "part", "section", "step", "level", "lab", "assignment", "case",
-        "exercise", "exercises", "ex", "article", "act", "book", "volume", "appendix", "verse", "psalm", "episode", "season", "version", "v", "issue", "ticket", "pr", "task", "item", "items", "slide", "slides", "line", "lines", "number", "no", "nr", "room", "route", "rule", "figure", "table",
-        "round", "grade", "age", "year", "top", "last", "next", "first", "under", "over", "to", "and", "or", "than", "until", "till", "by", "at", "the", "of", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
-        "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december"]
+    let which = wordsAims3
     func digits(_ w: String) -> Bool { w.allSatisfy { $0.isASCII && $0.isNumber || $0 == "." } }
     for i in 1..<words.count where isTime(words[i...].joined(separator: " ")) {
         let next = i + 1 < words.count ? words[i + 1].lowercased() : ""
         // "Problem set 4 for 45 min" and "chapter 3 30 min": the first number belongs to the words before it.
         if digits(words[i]), ["for", "in", "within", "by", "until", "till"].contains(next) || next.first?.isNumber == true, isTime(words[(i + 1)...].joined(separator: " ")) { continue }
-        if words[i...].joined(separator: " ").contains(#/(?i)\d ?(m|h|s|am|pm)|min|hour|until|till|half|quarter|noon|midnight|\bby \d/#) { return i }
+        if words[i...].joined(separator: " ").contains(rxAims3) { return i }
         guard let n = words.last.flatMap(Int.init), (1...180).contains(n), let before = words.dropLast().last(where: { !joins($0) })?.lowercased().trimmingCharacters(in: .punctuationCharacters) else { continue }
         // "10 slides 45" has said how many already.
         if before == "break" || i > 1 && before.hasSuffix("s") && digits(words[i - 2]) && n >= 10 || n >= 10 && n % 5 == 0 && !which.contains(before) { return i }
@@ -152,7 +149,7 @@ private func readAim(_ typed: String, _ game: Game) -> (time: String, aim: Strin
     }
     var time = "", rest: [String] = []
     // Words that may belong to the time ("set 25 minutes") but after it start the thing itself ("25 set up the model").
-    let verbs: Set<String> = ["set", "start", "make", "put", "run", "go", "count", "about", "give", "power", "time", "it", "the", "my", "like", "just"]
+    let verbs = wordsAims4
     /// "Break down the case" is something to do, a break is not.
     func verb(_ i: Int) -> Bool {
         let w = words[i].lowercased(), next = i + 1 < words.count ? words[i + 1].lowercased() : ""
@@ -172,8 +169,8 @@ private func readAim(_ typed: String, _ game: Game) -> (time: String, aim: Strin
     }
     if time.isEmpty { // "finish the outline" takes the usual time, but a time gone wrong is not a goal
         // "Second draft" and "office hours" have nothing to do with a length.
-        let plain: Set<String> = ["second", "minute", "minutes", "hours"]
-        guard words.allSatisfy({ !isUnit($0) || plain.contains($0.lowercased()) }), !words.contains(where: isUnit) || !words.contains(where: { $0.contains(#/\d/#) || understand($0) != nil && !isUnit($0) }), !words[0].contains(#/^[\d+:-]/#) || (Double(words[0]) ?? 9) < 5 || counts(words[...]) else { return nil }
+        let plain = wordsAims5
+        guard words.allSatisfy({ !isUnit($0) || plain.contains($0.lowercased()) }), !words.contains(where: isUnit) || !words.contains(where: { $0.contains(rxAims1) || understand($0) != nil && !isUnit($0) }), !words[0].contains(rxAims4) || (Double(words[0]) ?? 9) < 5 || counts(words[...]) else { return nil }
         rest = words
     }
     if rest.count > 1, joins(rest[0]) { rest.removeFirst() } // "25 - outline the essay", or a line from a list
@@ -188,3 +185,17 @@ private func readAim(_ typed: String, _ game: Game) -> (time: String, aim: Strin
     }
     return (time, aim)
 }
+
+// Made once. This runs with every key that is pressed.
+private let rxAims1 = #/\d/#
+private let rxAims2 = #/\d+(?:st|nd|rd|th|k|-k|d|x\d+)/#
+private let rxAims3 = #/(?i)\d ?(m|h|s|am|pm)|min|hour|until|till|half|quarter|noon|midnight|\bby \d/#
+private let rxAims4 = #/^[\d+:-]/#
+private let wordsAims1: Set<String> = ["the", "a", "an", "my", "our", "his", "her", "their", "your", "this", "that", "these", "those", "up", "new", "all", "every", "and", "with", "to", "in", "it", "house", "mic", "source", "office", "enrollment"]
+private let wordsAims2: Set<String> = ["pages", "words", "miles", "km", "chapters", "slides", "questions", "problems", "reps", "laps", "pushups", "situps", "pullups", "squats", "lines", "paragraphs", "flashcards", "cards"]
+private let wordsAims3: Set<String> = ["chapter", "chapters", "ch", "page", "pages", "p", "pp", "set", "pset", "problem", "problems", "question", "questions", "q", "lecture", "unit", "lesson", "module", "week", "day", "part", "section", "step", "level", "lab", "assignment", "case",
+        "exercise", "exercises", "ex", "article", "act", "book", "volume", "appendix", "verse", "psalm", "episode", "season", "version", "v", "issue", "ticket", "pr", "task", "item", "items", "slide", "slides", "line", "lines", "number", "no", "nr", "room", "route", "rule", "figure", "table",
+        "round", "grade", "age", "year", "top", "last", "next", "first", "under", "over", "to", "and", "or", "than", "until", "till", "by", "at", "the", "of", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+        "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december"]
+private let wordsAims4: Set<String> = ["set", "start", "make", "put", "run", "go", "count", "about", "give", "power", "time", "it", "the", "my", "like", "just"]
+private let wordsAims5: Set<String> = ["second", "minute", "minutes", "hours"]

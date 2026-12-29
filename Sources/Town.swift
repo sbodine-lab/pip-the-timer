@@ -20,7 +20,7 @@ final class TownScene: NSView, Drifts {
     private let bubble = Bubble()
     private var shown: Int?
     /// Something was tapped and said its line. It stays until the pointer has gone this far.
-    private var said: (at: NSPoint, far: CGFloat, link: URL?)?
+    private var said: (at: NSPoint, far: CGFloat, link: URL?, from: String?)?
     /// Opens the page a line comes from.
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
@@ -97,8 +97,8 @@ final class TownScene: NSView, Drifts {
         guard let turn = s.turn else { return piece9(s.icon, seconds: s.seconds, seed: Int(s.at.timeIntervalSince1970)) }
         return piece(s.icon, seconds: s.seconds, seed: turn)
     }
-    static func names(_ things: [Thing], _ w: Weather) -> Set<String> {
-        Set(things.map { piece($0).name } + ["lamp", "site"] + (w.space ? [] : ["cloud"]) + (w.world.map { [$0.ground, $0.landmark] + $0.trees + $0.pieces } ?? ["ground", w.leaf, "pine"]) + (w.holiday?.pieces ?? []))
+    static func names(_ things: [Thing], _ w: Weather, news: [Story] = []) -> Set<String> {
+        Set(things.map { piece($0).name } + ["lamp", "site"] + (w.space ? [] : ["cloud"]) + (w.world.map { [$0.ground, $0.landmark, w.leaf] + $0.trees + $0.pieces } ?? ["ground", w.leaf, "pine"]) + (w.holiday?.pieces ?? []) + news.map(\.scene.art))
     }
 
     // MARK: Building it
@@ -129,8 +129,10 @@ final class TownScene: NSView, Drifts {
         makeNext(face, rising)
         makeLife()
         makeNeighbours()
-        if weather.newYear, weather.light != .day { fireworks() }
         if weather.festive { makeChristmas() } else { makeWorld(); if let h = weather.holiday { dressUp(h) } }
+        makeWorks()
+        makeOffices()
+        makeNews()
         makeGuests()
         makeSmall()
         world.sublayers?.sort { $0.zPosition < $1.zPosition } // back to front
@@ -234,6 +236,7 @@ final class TownScene: NSView, Drifts {
             move(c, "position.x", [-w, size.width + w], i == 0 ? 95 : 140, ahead: i == 0 ? 55 : 45)
         }
         if weather.world?.sea == false { cloudBank(); return }
+        skyline()
         let waves = CAShapeLayer(), p = CGMutablePath()
         for _ in 0..<12 {
             let x = CGFloat(dice.roll(0.03, 0.93)) * size.width, y = CGFloat(dice.roll(0.03, 0.55)) * size.height
@@ -319,12 +322,19 @@ final class TownScene: NSView, Drifts {
 
     /// First and last block in each direction.
     private(set) var land = CGRect.zero
+    /// How many blocks deep the plots to the left of the town are.
+    private(set) var rows = 1
     /// How much lower everything flat lies in a town that goes far back, or its last rows would be under the grass.
     var under: CGFloat { min(0, Self.depth(0, land.maxY + 12) + 240) }
     private func makeLand() {
-        let count = things.count / 4 + 1, used = (0..<count).map(Self.block)
-        let m = used.map(\.0).max()!, n = used.map(\.1).max()!, b = Self.block
-        land = CGRect(x: -b / 2, y: -b / 2, width: CGFloat(m + 1) * b, height: CGFloat(n + 1) * b)
+        let count = things.count / 4 + 1, homes = (0..<count).map(Self.block)
+        let m = homes.map(\.0).max()!, n = homes.map(\.1).max()!, b = Self.block // the last column and row of the town itself
+        rows = firstOffice > 0 ? max(n + 1, 2) : n + 1
+        let used = homes + Self.officeBlocks(visitors.offices.isEmpty ? plotted : firstOffice + visitors.offices.count, high: rows), first = used.map(\.0).min()!
+        let top = used.map(\.1).max()!
+        land = CGRect(x: -b / 2, y: -b / 2, width: CGFloat(m + 1) * b, height: CGFloat(top + 1) * b)
+        land.origin.x += CGFloat(first) * b; land.size.width -= CGFloat(first) * b
+        if !visitors.news.isEmpty { land.origin.y -= Self.square; land.size.height += Self.square }
         fit() // whoever stays has a place in the picture, and land of their own there
         lay(land, round: 1)
         for g in greens { lay(g, round: 0.72) } // a bit more land for whoever stays
@@ -332,15 +342,17 @@ final class TownScene: NSView, Drifts {
         var dice = Dice(11)
         // Only what there is a picture of.
         let kinds = (weather.world?.trees ?? []).filter { TownArt.image($0, weather) != nil }, ground = groundName
+        let leafy = weather.world.map(World.spots.contains) ?? false
         func tree(_ x: CGFloat, _ y: CGFloat) {
             let s = CGFloat(dice.roll(0.8, 1.15))
             shadow(x, y, 0.42 * s, z: -0.1)
             let k = dice.roll(0, 1)
-            world.addSublayer(stand(kinds.isEmpty ? k < 0.45 ? "pine" : weather.leaf : kinds[min(kinds.count - 1, Int(k * Double(kinds.count)))], x, y, -0.1, scale: s))
+            let kind = kinds.isEmpty ? k < 0.45 ? "pine" : weather.leaf : kinds[min(kinds.count - 1, Int(k * Double(kinds.count)))]
+            world.addSublayer(stand(leafy && kind == "oak" ? weather.leaf : kind, x, y, -0.1, scale: s))
             woods.append(CGPoint(x: x, y: y))
         }
-        for k in 0..<count {
-            let (i, j) = Self.block(k), x = CGFloat(i) * b, y = CGFloat(j) * b
+        for (i, j) in used {
+            let x = CGFloat(i) * b, y = CGFloat(j) * b
             let g = stand(ground, x, y)
             g.zPosition = under - 600 + Self.depth(x, y) * 0.1 * min(1, 60 / land.maxY)
             world.addSublayer(g)
@@ -352,7 +364,7 @@ final class TownScene: NSView, Drifts {
             }
         }
         // Woods where nobody has built yet.
-        for i in 0...m { for j in 0...n where !used.contains(where: { $0 == (i, j) }) {
+        for i in first...m { for j in 0...top where !used.contains(where: { $0 == (i, j) }) {
             for _ in 0..<9 { tree(CGFloat(i) * b + CGFloat(dice.roll(-2.2, 2.2)), CGFloat(j) * b + CGFloat(dice.roll(-2.2, 2.2))) }
         } }
         let r = land.insetBy(dx: -0.4, dy: -0.4)
@@ -494,9 +506,9 @@ final class TownScene: NSView, Drifts {
                 if let small = visitors.small, small.id == "taxis" { found.append(Found(layer: c, body: TownArt.extent("\(kind)0", weather), line: small.line)) }
             }
         }
-        if has("boat") { sail(weather.world?.boat ?? "boat") }
+        if has("boat") { sail(weather.world?.boat.flatMap { weather.seen($0) == 1 ? $0 : nil } ?? "boat") }
         if has("isle") {
-            let x = mid.x + land.width * 0.13, y = land.maxY + 3.9, dish = world == .moon && TownArt.image("dish", weather) != nil
+            let x = mid.x + land.width * 0.13, y = land.maxY + 3.9, dish = world == .moon && weather.seen("dish") == 1 && TownArt.image("dish", weather) != nil
             let l = stand(dish ? "dish" : "isle", x, y, sea ? -0.2 : -0.5, scale: 0.95)
             if world == .clouds { nestle(l, 1.1); hover(l, 5, 11) }
             self.world.addSublayer(l)
@@ -629,7 +641,7 @@ final class TownScene: NSView, Drifts {
             }
         case .christmas: // in a world that was picked, only its tree, the snowman and Santa
             tree = put("bigtree", left, min(1.2, far)); _ = put("snowman", right, 0.95, second: true); makeSleigh(min(2.4, max(1, 0.9 / whole)))
-        case .birthday, .july: break
+        case .birthday, .july, .newYear: break
         }
         if h.fireworks, weather.light != .day || weather.space { fireworks() }
     }
@@ -864,13 +876,13 @@ final class TownScene: NSView, Drifts {
         onTap?(f.round ? .pip : .tap)
         if let act = f.tap { act() } else if f.round { rock(f.layer, p.x < frame(of: f).midX ? 0.35 : -0.35) } else if !f.behind { bounce(f.layer, 0.06) }
         guard let line = f.line else { return }
-        bubble.say(line, f.link?.host().map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? "", link: f.link != nil)
+        bubble.say(line, f.from ?? f.link?.host().map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? "", link: f.link != nil)
         let r = frame(of: f).intersection(bounds), size = bubble.frame.size, top = r.isNull ? p : CGPoint(x: r.midX, y: r.maxY)
         // Above it, or below where there is no room above.
         let y = top.y + 6 + size.height < bounds.height - 6 ? top.y + 6 : max(8, min(bounds.height - size.height - 8, (r.isNull ? p.y : r.minY) - size.height - 6))
         bubble.setFrameOrigin(NSPoint(x: max(8, min(bounds.width - size.width - 8, top.x - size.width / 2)).rounded(), y: y.rounded()))
         bubble.isHidden = false
-        said = (p, f.link == nil ? 40 : 120, f.link)
+        said = (p, f.link == nil ? 40 : 120, f.link, f.from)
     }
 
     private func building(at w: CGPoint) -> Int? {
@@ -908,7 +920,7 @@ final class TownScene: NSView, Drifts {
     /// What it says right now.
     var saying: String? { bubble.isHidden ? nil : bubble.words }
     /// Where that comes from.
-    var source: String? { said?.link?.host() }
+    var source: String? { said?.from ?? said?.link?.host() }
     /// The one you point at comes up off its plot a little.
     private func lift(_ i: Int?) {
         guard i != shown else { return }

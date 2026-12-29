@@ -20,21 +20,21 @@ func understand(_ text: String, now: Date = Date(), calendar: Calendar = .curren
                    ("−", "-"), ("–", "-"), ("&", " and "), ("o'clock", " oclock "), ("''", "\"")] {
         s = s.replacingOccurrences(of: a, with: b)
     }
-    s = s.replacing(#/[!?;~]/#, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    s = s.replacing(rxUnderstand1, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
     if s.wholeMatch(of: openWords) != nil { return .open }
     if let t = endTime(s, now, calendar) { return .until(min(max(t, 1), maxDuration)) }
 
     var sign = 0.0
     if let c = s.first, "+-".contains(c) { sign = c == "+" ? 1 : -1; s.removeFirst() }
     for word in ["add ", "plus ", "another ", "extend by ", "extend "] where s.hasPrefix(word) { sign = 1; s.removeFirst(word.count) }
-    if s.contains(#/\b(?:more|longer)\b/#) { sign = 1; s = s.replacing(#/\b(?:more|longer)\b/#, with: " ") }
+    if s.contains(rxUnderstand2) { sign = 1; s = s.replacing(rxUnderstand2, with: " ") }
     guard let (seconds, exact) = duration(s) else { return nil }
     if sign != 0 { return .add(sign * min(seconds, maxDuration)) }
     return .run(min(seconds, maxDuration), exact: exact)
 }
 
 /// "open", or as much as it takes. Alone it is what you meant; in front of other words "go" and "open" are usually verbs, see `openAim`.
-private let openWords = #/open|open ?end(?:ed)?|open timer|go|just go|count(?:ing)? ?up|count ?up timer|stop ?watch/#
+private let openWords = rxUnderstand3
 
 /// Whether it is a time at all. Remembered, because typing a goal asks it about the same words with every key.
 func isTime(_ s: String) -> Bool {
@@ -56,13 +56,13 @@ func parseDuration(_ text: String) -> Double? {
 
 private func endTime(_ text: String, _ now: Date, _ calendar: Calendar) -> Double? {
     var s = text.replacingOccurrences(of: "a.m.", with: "am").replacingOccurrences(of: "p.m.", with: "pm")
-        .replacing(#/\s+/#, with: " ").trimmingCharacters(in: .whitespaces)
+        .replacing(rxUnderstand4, with: " ").trimmingCharacters(in: .whitespaces)
     var marked = false
-    if let m = s.prefixMatch(of: #/(?:(?:ends?|ending|stop|go|run|timer|set|from now|a|for|me) )*(?:until|untill|till|til|at|by|@)\s*/#) {
+    if let m = s.prefixMatch(of: rxUnderstand5) {
         marked = true
         s.removeSubrange(m.range)
     }
-    if s.contains("oclock") { marked = true; s = s.replacingOccurrences(of: "oclock", with: "").replacing(#/\s+/#, with: " ").trimmingCharacters(in: .whitespaces) }
+    if s.contains("oclock") { marked = true; s = s.replacingOccurrences(of: "oclock", with: "").replacing(rxUnderstand4, with: " ").trimmingCharacters(in: .whitespaces) }
 
     // "Half past two", "until two thirty".
     s = s.split(separator: " ").map { w in numberWords[String(w)].flatMap { (1...12).contains($0) || $0 == 15 || $0 == 20 || $0 == 30 ? String(Int($0)) : nil } ?? String(w) }.joined(separator: " ")
@@ -85,9 +85,9 @@ private func endTime(_ text: String, _ now: Date, _ calendar: Calendar) -> Doubl
 
     if s == "noon" || s == "midday" { return next(12, 0) }
     if s == "midnight" { return next(0, 0) }
-    if let m = s.wholeMatch(of: #/(\d{1,2})(?:[:.h]?(\d{2}))? ?(am|pm|a|p)/#), let hour = Int(m.1) { return at(hour, m.2.flatMap { Int($0) } ?? 0, m.3) }
-    if marked, let m = s.wholeMatch(of: #/(\d{1,2})(?:[:.h ]?(\d{2}))?/#), let hour = Int(m.1) { return at(hour, m.2.flatMap { Int($0) } ?? 0, nil) }
-    if let m = s.wholeMatch(of: #/(?:a )?(half|quarter|\d{1,2})(?: minutes?| mins?)? (past|after|to|before|of) (\d{1,2}|noon|midnight) ?(am|pm)?/#) {
+    if let m = s.wholeMatch(of: rxUnderstand6), let hour = Int(m.1) { return at(hour, m.2.flatMap { Int($0) } ?? 0, m.3) }
+    if marked, let m = s.wholeMatch(of: rxUnderstand7), let hour = Int(m.1) { return at(hour, m.2.flatMap { Int($0) } ?? 0, nil) }
+    if let m = s.wholeMatch(of: rxUnderstand8) {
         guard let minutes = m.1 == "half" ? 30 : m.1 == "quarter" ? 15 : Int(m.1), let hour = m.3 == "noon" ? 12 : m.3 == "midnight" ? 0 : Int(m.3), (1..<60).contains(minutes), hour <= 24 else { return nil }
         let half: Substring? = m.3 == "noon" ? "pm" : m.4
         if m.2 == "past" || m.2 == "after" { return at(hour, minutes, half) }
@@ -149,11 +149,11 @@ private struct Part { var value: Double; var unit: Double?; var isFraction = fal
 private func duration(_ text: String) -> (Double, exact: Bool)? {
     if text.contains("..") { return nil }
     var s = text
-    s = s.replacing(#/(\d)'(?!')/#) { "\($0.1) m " }
-    s = s.replacing(#/(\d)\"/#) { "\($0.1) s " }
-    s = s.replacing(#/(\d),(\d{1,2})(?!\d)/#) { "\($0.1).\($0.2)" } // 1,5 hours
-    s = s.replacing(#/(\d|[a-z])-(?=[a-z])/#) { "\($0.1) " }           // 10-minute, twenty-five
-    s = s.replacing(#/,/#, with: " ").replacing(#/\.(?!\d)/#, with: " ")
+    s = s.replacing(rxUnderstand9) { "\($0.1) m " }
+    s = s.replacing(rxUnderstand10) { "\($0.1) s " }
+    s = s.replacing(rxUnderstand11) { "\($0.1).\($0.2)" } // 1,5 hours
+    s = s.replacing(rxUnderstand12) { "\($0.1) " }           // 10-minute, twenty-five
+    s = s.replacing(rxUnderstand13, with: " ").replacing(rxUnderstand14, with: " ")
 
     var parts: [Part] = []
     var usual: Double? // what a name alone would take
@@ -169,32 +169,32 @@ private func duration(_ text: String) -> (Double, exact: Bool)? {
 
     var rest = Substring(s)
     while !rest.isEmpty {
-        if let m = rest.prefixMatch(of: #/\s+/#) { rest.removeSubrange(m.range); continue }
-        if let m = rest.prefixMatch(of: #/(\d*)((?::\d{1,2}){1,2})(?![\d:.])/#) {
+        if let m = rest.prefixMatch(of: rxUnderstand4) { rest.removeSubrange(m.range); continue }
+        if let m = rest.prefixMatch(of: rxUnderstand15) {
             // 1:30 is minutes and seconds unless it says hours.
             rest.removeSubrange(m.range)
             flush()
             let bits = ([m.1] + m.2.dropFirst().split(separator: ":")).map { Double($0) ?? 0 }
             guard bits.dropFirst().allSatisfy({ $0 < 60 }) else { return nil }
             let total = bits.reduce(0) { $0 * 60 + $1 }
-            let word = rest.prefixMatch(of: #/\s*([a-z]+)/#)
+            let word = rest.prefixMatch(of: rxUnderstand16)
             if let word, let u = unit(String(word.1)) {
                 rest.removeSubrange(word.range)
                 parts.append(Part(value: bits.count == 2 && u == 3600 ? total * 60 : total, unit: 1))
             } else {
                 parts.append(Part(value: total, unit: 1))
             }
-        } else if let m = rest.prefixMatch(of: #/(\d+)\/(\d+)/#) {
+        } else if let m = rest.prefixMatch(of: rxUnderstand17) {
             rest.removeSubrange(m.range)
             guard let a = Double(m.1), let b = Double(m.2), b > 0 else { return nil }
             if let v = value, !article { value = v + a / b } else { value = a / b; isFraction = a < b }
             article = false; joined = false
-        } else if let m = rest.prefixMatch(of: #/\d+(?:\.\d+)?|\.\d+/#) {
+        } else if let m = rest.prefixMatch(of: rxUnderstand18) {
             rest.removeSubrange(m.range)
             if value != nil, !article { flush() }
             guard let v = Double(m.0.hasPrefix(".") ? "0" + m.0 : String(m.0)) else { return nil }
             value = v; article = false; fromWord = false; joined = false; isFraction = false
-        } else if let m = rest.prefixMatch(of: #/[a-z]+/#) {
+        } else if let m = rest.prefixMatch(of: rxUnderstand19) {
             rest.removeSubrange(m.range)
             var w = String(m.0)
             // "fortyfive" is forty, then five.
@@ -271,3 +271,24 @@ func spoken(_ request: Request, now: Date = Date()) -> String {
             + (Calendar.current.isDate(end, inSameDayAs: now) ? "" : " tomorrow")
     }
 }
+
+// Made once. This runs with every key that is pressed.
+private let rxUnderstand1 = #/[!?;~]/#
+private let rxUnderstand2 = #/\b(?:more|longer)\b/#
+private let rxUnderstand3 = #/open|open ?end(?:ed)?|open timer|go|just go|count(?:ing)? ?up|count ?up timer|stop ?watch/#
+private let rxUnderstand4 = #/\s+/#
+private let rxUnderstand5 = #/(?:(?:ends?|ending|stop|go|run|timer|set|from now|a|for|me) )*(?:until|untill|till|til|at|by|@)\s*/#
+private let rxUnderstand6 = #/(\d{1,2})(?:[:.h]?(\d{2}))? ?(am|pm|a|p)/#
+private let rxUnderstand7 = #/(\d{1,2})(?:[:.h ]?(\d{2}))?/#
+private let rxUnderstand8 = #/(?:a )?(half|quarter|\d{1,2})(?: minutes?| mins?)? (past|after|to|before|of) (\d{1,2}|noon|midnight) ?(am|pm)?/#
+private let rxUnderstand9 = #/(\d)'(?!')/#
+private let rxUnderstand10 = #/(\d)\"/#
+private let rxUnderstand11 = #/(\d),(\d{1,2})(?!\d)/#
+private let rxUnderstand12 = #/(\d|[a-z])-(?=[a-z])/#
+private let rxUnderstand13 = #/,/#
+private let rxUnderstand14 = #/\.(?!\d)/#
+private let rxUnderstand15 = #/(\d*)((?::\d{1,2}){1,2})(?![\d:.])/#
+private let rxUnderstand16 = #/\s*([a-z]+)/#
+private let rxUnderstand17 = #/(\d+)\/(\d+)/#
+private let rxUnderstand18 = #/\d+(?:\.\d+)?|\.\d+/#
+private let rxUnderstand19 = #/[a-z]+/#

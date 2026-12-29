@@ -116,7 +116,7 @@ final class PipView: NSView {
     private let parts = Dictionary(uniqueKeysWithValues: Pip.Part.allCases.map { ($0, CALayer()) })
     private var eyes: CALayer { parts[.eyes]! }
     var friend: CALayer { parts[.friend]! }
-    var nature: Nature { Nature.of(wearing) }
+    var nature: Nature { Nature.of(wearing) * Persona.now.nature }
 
     /// With `tall` there is always room for a hat, for a place where he tries things on.
     init(_ mood: Mood, _ wearing: [String], side: CGFloat? = nil, tall: Bool = false, onTap: (() -> Void)? = nil) {

@@ -5,11 +5,11 @@ func kinds() {
     for (name, want) in [
         ("LSAT", "courthouse"), ("anatomy", "hospital"), ("thesis", "library"), ("leetcode", "lab"), ("pottery", "workshop"), ("Spanish", "balloon"), ("Bio 201", "lab"), ("Calc II", "school"), ("Econ 101", "school"),
         ("Law school", "courthouse"), ("Med School", "hospital"), ("Nursing", "hospital"), ("Grad school apps", "school"), ("Physics", "lab"), ("Orgo", "lab"), ("Résumé", "hall"), ("resume,", "hall"), ("Recruiting", "hall"), ("IB recruiting", "bank"),
-        ("Investment banking", "bank"), ("Taxes", "bank"), ("Real estate", "bank"), ("My startup", "shop"), ("Etsy shop", "shop"), ("Marketing", "shop"), ("Client work", "tower"), ("Meetings", "tower"), ("Emails", "tower"), ("My novel", "lighthouse"),
+        ("Investment banking", "bank"), ("Taxes", "bank"), ("Real estate", "bank"), ("My startup", "launchpad"), ("Etsy shop", "shop"), ("Marketing", "shop"), ("Client work", "tower"), ("Meetings", "tower"), ("Emails", "post"), ("My novel", "lighthouse"),
         ("Blog", "lighthouse"), ("Screenplay", "lighthouse"), ("Essays", "lighthouse"), ("Guitar", "studio"), ("Podcast", "studio"), ("Choir", "studio"), ("Marathon", "gym"), ("Yoga", "gym"), ("Running", "gym"), ("Laundry", "home"), ("Chores", "home"),
         ("Wedding", "home"), ("Knitting", "workshop"), ("Robotics club", "workshop"), ("Woodworking", "workshop"), ("3D printing", "workshop"), ("Baking", "cafe"), ("Meal prep", "cafe"), ("Garden", "greenhouse"), ("Houseplants", "greenhouse"),
         ("Dance", "theater"), ("Theatre", "theater"), ("Improv", "theater"), ("Soccer", "stadium"), ("Swim team", "stadium"), ("Golf", "stadium"), ("Grading", "school"), ("Lesson plans", "school"), ("Figma", "castle"), ("UX", "castle"), ("Art", "castle"),
-        ("Case Club", "hall"), ("Church", "hall"), ("Volunteering", "hall"), ("Student council", "hall"), ("Chess", "castle"), ("Meditation", "lighthouse"), ("Side hustle", "cabin"), ("Python", "lab"), ("Data science", "lab"), ("IT", "lab"),
+        ("Case Club", "hall"), ("Church", "hall"), ("Volunteering", "firehouse"), ("Student council", "hall"), ("Chess", "arcade"), ("Meditation", "teahouse"), ("YouTube", "cinema"), ("History", "museum"), ("Consulting", "skyscraper"), ("Trading", "exchange"), ("Journalism", "press"), ("Trip planning", "airport"), ("Dog training", "barn"), ("Side hustle", "cabin"), ("Python", "lab"), ("Data science", "lab"), ("IT", "lab"),
         ("Reading", "library"), ("Book club", "library"), ("Dissertation", "library"), ("Moot court", "courthouse"), ("Paralegal", "courthouse"), ("MCAT", "hospital"), ("Med. notes", "hospital"), ("Self-care", "home"), ("Self care", "home"),
         ("Medical writing", "lighthouse"), ("Music theory", "studio"), ("Art history", "castle"), ("Book proposal", "lighthouse"), ("Language exchange", "balloon"), ("Français", ""), ("Duolingo", "balloon"),
         // These say nothing about what it is.
@@ -20,7 +20,7 @@ func kinds() {
     let pictures = Set(Game.buildings.map(\.icon))
     for k in Kind.all { check(pictures.contains(k.icon) && (k.other.map(pictures.contains) ?? true), true, "a building for \(k.name)") }
     let offer = Kind.offered()
-    check(offer.count, Kind.common.count + Kind.more.count, "all of them are on offer"); check(Set(offer.map(\.name)).count, offer.count, "each once"); check(Set(offer.prefix(12).map(\.icon)).count, 12, "twelve different ones first")
+    check(offer.count, Kind.groups.reduce(0) { $0 + $1.kinds.count }, "all of them are on offer"); check(Set(offer.map(\.name)).count, offer.count, "each once"); for (i, g) in Kind.groups.enumerated() { let o = Kind.offered(in: i); check(Set(o.map(\.icon)).count, g.kinds.count, "\(g.name): no two look the same") }
     check(offer.allSatisfy { $0.name.count <= 12 }, true, "short names")
     for l in offer { check(Kind.building(for: l.name) != nil, true, "\(l.name) is a word it knows") }
     check(Kind.offered(besides: [Label(name: "Reading", icon: "library")]).first { $0.name == "Research" }?.icon, "lab", "two that look the same never stand together")
@@ -79,18 +79,15 @@ func personal() {
     check(g.you, nil, "never asked"); check(g.hello, g.greeting, "no name, no comma"); g.you = "  Alex  "; check(g.you, "Alex", "tidy"); check(g.hello, "Good morning, Alex", "said hello"); g.you = ""; check(g.you, "", "would rather not say"); check(g.hello, "Good morning", "then it is left out")
     check(g.townName, "Your camp", "a town with no name"); g.townNamed = " Pip   Harbor "; check(g.townName, "Pip Harbor", "named"); check(g.townSize, "camp", "its size is still known"); g.townNamed = " "; check(g.townNamed, nil, "and back"); check(g.townName, "Your camp", "as before")
 
-    // Something close by, and never what it is.
-    check(g.soon(), "The next one brings a present", "the first present"); check(g.soon(now: true), "This one brings a present", "while it runs")
+    check(g.presentIn, 1, "the first one brings a present")
     func work(_ min: Double) -> String? { let s = g.finish(worked: min * 60)!; clock += 3600; return g.record(s) }
-    check(work(25), nil, "a first is not a record"); g.size = .medium
-    for t in [g.soon(), g.soon(now: true)] { check(t.map { s in Extra.all.contains { s.contains($0.words) } || Gift.everything.contains { s.contains($0.title) } } ?? false, false, "nothing is given away") }
+    check(work(25), nil, "a first is not a record"); g.plan(4)
     for _ in 0..<3 { _ = work(25) }
     clock += 86400
     for (i, m) in [25, 25, 25].enumerated() { check(work(Double(m)), nil, "nothing special \(i)") }
     check(work(50), "Your longest one yet", "the longest"); check(work(50), "Your biggest day yet", "more than ever in one day"); check(work(50.5), nil, "a few seconds more is no record")
     check(g.presentIn, nil, "nothing is promised while one is waiting"); while g.waiting > 0, let one = g.nextPresent?.inside.first { g.choose(one) }
-    let far = g.sessions.count; g.size = .light; check(g.presentIn.map { $0 > 0 } ?? false, true, "a present is still to come after \(far)")
-    check(g.soon(), g.presentIn.map { $0 <= g.newsIn ?? 99 } == true ? (g.presentIn == 1 ? "The next one brings a present" : "A present in \(g.presentIn!) more") : g.soon(), "what is next")
+    let far = g.sessions.count; g.plan(2); check(g.presentIn.map { $0 > 0 } ?? false, true, "a present is still to come after \(far)")
 
     // A postcard for each month, by the same days as everything else: until 4 in the morning it is still yesterday.
     d.removePersistentDomain(forName: "local.simpletimer.tests.personal")

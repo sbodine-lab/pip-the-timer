@@ -342,5 +342,6 @@ def scene(name):
     s.render.filepath=os.path.join(OUT,name+".png"); bpy.ops.render.render(write_still=True)
     if name.startswith("eyes-"): shade(s.render.filepath)
 more=os.path.join(os.path.dirname(os.path.abspath(__file__)),"buildings-more.py"); exec(compile(open(more).read(),more,"exec")) # more buildings, landmarks, grand ones and colors
+new=os.path.join(os.path.dirname(os.path.abspath(__file__)),"buildings-new.py"); exec(compile(open(new).read(),new,"exec"),dict(globals())) # twelve more, with names of their own
 names=sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
 for n in names or ALL: scene(n)

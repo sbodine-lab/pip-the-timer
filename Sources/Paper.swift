@@ -2,16 +2,18 @@ import AppKit
 
 /// What someone can pick for the paper. The real days in Moments.swift follow the same choice.
 enum Topic: String, CaseIterable {
-    case business, politics, technology, world, science, sports
-    var title: String { self == .politics ? "US politics" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    case business, culture, politics, technology, world, science, sports
+    var title: String { switch self { case .politics: "US politics"; case .culture: "Pop culture"; default: rawValue.prefix(1).uppercased() + rawValue.dropFirst() } }
 }
 
 /// One headline, word for word as its publisher wrote it.
 struct Headline: Equatable {
     let title: String, link: URL, source: String, at: Date, topic: Topic
+    /// The line or two the publisher put under it, word for word. Empty when there is none.
+    var gist = ""
     func ago(_ now: Date) -> String {
         let m = Int(now.timeIntervalSince(at) / 60)
-        return m < 2 ? "just now" : m < 60 ? "\(m) min ago" : m < 1440 ? "\(m / 60) h ago" : "1 day ago"
+        return m < 2 ? "just now" : m < 60 ? "\(m) min ago" : m < 1440 ? "\(m / 60) h ago" : m < 2880 ? "1 day ago" : "\(m / 1440) days ago"
     }
 }
 
@@ -26,9 +28,15 @@ struct Feed: Hashable {
 
     static let all = [
         Feed(topic: .business, source: "ABC News", site: "abcnews.com", url: "https://abcnews.com/abcnews/moneyheadlines"),
-        Feed(topic: .business, source: "Fox Business", site: "foxbusiness.com", url: "https://moxie.foxbusiness.com/google-publisher/latest.xml", only: ["markets", "economy", "technology"]),
+        Feed(topic: .business, source: "Fox Business", site: "foxbusiness.com", url: "https://moxie.foxbusiness.com/google-publisher/latest.xml", only: ["markets", "economy", "technology", "business-leaders", "lifestyle", "politics", "fox-news-tech"]),
         Feed(topic: .business, source: "Sky News", site: "news.sky.com", url: "https://feeds.skynews.com/feeds/rss/business.xml"),
         Feed(topic: .business, source: "Federal Reserve", site: "federalreserve.gov", url: "https://www.federalreserve.gov/feeds/press_monetary.xml"),
+        Feed(topic: .business, source: "CBC News", site: "cbc.ca", url: "https://www.cbc.ca/webfeed/rss/rss-business", only: ["news/business"]),
+        Feed(topic: .culture, source: "ABC News", site: "abcnews.com", url: "https://abcnews.com/abcnews/entertainmentheadlines"),
+        Feed(topic: .culture, source: "RTÉ", site: "rte.ie", url: "https://www.rte.ie/feeds/rss/?index=/entertainment/", only: ["entertainment"]),
+        Feed(topic: .culture, source: "TechCrunch", site: "techcrunch.com", url: "https://techcrunch.com/category/media-entertainment/feed/"),
+        Feed(topic: .culture, source: "Sky News", site: "news.sky.com", url: "https://feeds.skynews.com/feeds/rss/entertainment.xml"),
+        Feed(topic: .culture, source: "CBC News", site: "cbc.ca", url: "https://www.cbc.ca/webfeed/rss/rss-arts", only: ["news/entertainment"]),
         Feed(topic: .politics, source: "ABC News", site: "abcnews.com", url: "https://abcnews.com/abcnews/politicsheadlines"),
         Feed(topic: .politics, source: "PBS News", site: "pbs.org", url: "https://www.pbs.org/newshour/feeds/rss/politics", only: ["newshour/politics"]),
         Feed(topic: .politics, source: "Fox News", site: "foxnews.com", url: "https://moxie.foxnews.com/google-publisher/politics.xml", only: ["politics"]),
@@ -98,6 +106,39 @@ final class Paper {
     var loading: Bool { !waiting.isEmpty }
     /// What is on the page: five at most.
     private(set) var page: [Headline] = []
+    /// Who else has a story, by its link.
+    private(set) var others: [URL: [String]] = [:]
+    /// And how each of them put it.
+    private(set) var company: [URL: [Headline]] = [:]
+    /// What was put together about a story, until the app closes. Nil while it is on its way.
+    private(set) var told: [URL: Told] = [:]
+    private var telling: Set<URL> = []
+    /// Who was introduced already, and where. Nobody has to be told twice in one paper who Nvidia is.
+    private var met: [String: URL] = [:]
+    /// Longer than this and the newsroom's own words will do. Who it is about has less time, once the words are there.
+    static let writing = 7.0, looking = 2.5
+    /// The short version and who it is about. Asked for when a story is opened, and for the one after it.
+    func tell(_ h: Headline) {
+        guard !busy(), told[h.link] == nil, telling.insert(h.link).inserted else { return }
+        var brief: String?, known: [Known]?, wrote = false, asking = true
+        var again: (Bool) -> Void = { _ in }
+        let end = { [weak self] (late: Bool) in
+            guard let self, telling.contains(h.link), late || wrote else { return }
+            let whole = late || known != nil
+            if whole { telling.remove(h.link); again = { _ in } } else { DispatchQueue.main.asyncAfter(deadline: .now() + Self.looking) { again(true) } }
+            let new = (known ?? []).filter { self.met[$0.name] == nil }
+            for k in new { met[k.name] = h.link }
+            told[h.link] = Told(brief: brief, known: new, whole: whole)
+            if !asking { changed() } // or the page that asks would be made twice
+        }
+        again = end
+        Brief.of(h, company[h.link] ?? []) { brief = $0; wrote = true; end(false) }
+        Known.about(h) { known = $0; end(false) }
+        asking = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.writing) { end(true) }
+    }
+    /// What stands in the town: what most newsrooms have, each in a scene of its own. Up to three.
+    private(set) var stories: [Story] = []
 
     func fetch() {
         guard !topics.isEmpty, !busy() else { return }
@@ -123,25 +164,50 @@ final class Paper {
         if !loading { settle(); changed() }
     }
     /// A topic that was taken off stays out of the page, but a feed keeps its hour, so off and on again does not ask twice.
-    private func settle() { let t = topics; page = Self.mix(got.filter { t.contains($0.key.topic) }.flatMap(\.value.lines), now: now()) }
+    private func settle() {
+        let t = topics, all = got.filter { t.contains($0.key.topic) }.flatMap(\.value.lines)
+        company = Talk.company(all); others = company.mapValues { $0.map(\.source) }
+        page = Self.mix(all, now: now(), talk: others)
+        stories = Self.scenes(all, now: now(), talk: others)
+    }
+    /// The most talked about first, and then whatever topic has none yet. No two alike, and nothing sad.
+    static func scenes(_ all: [Headline], now: Date, talk: [URL: [String]]) -> [Story] {
+        var out: [Story] = [], left = mix(all.filter { !Scene.isGrim($0) }, now: now, limit: 30, talk: talk).map(Story.init)
+        while out.count < 3, !left.isEmpty {
+            func rank(_ s: Story) -> [Int] { let h = s.headline!; return [out.filter { $0.headline!.topic == h.topic }.count - min(2, talk[h.link]?.count ?? 0), -Int(h.at.timeIntervalSince1970)] }
+            let next = left.min { rank($0).lexicographicallyPrecedes(rank($1)) }!
+            out.append(next)
+            let near = Talk.words(next.line)
+            left.removeAll { $0.scene == next.scene || Talk.words($0.line).intersection(near).count >= 2 }
+        }
+        return out
+    }
 
     // MARK: Reading a feed
 
     static let kept = 12, oldest = 48 * 3600.0
+    /// Two days, and five for pop culture, where fewer things happen and they are talked about for longer.
+    static func oldest(_ t: Topic) -> Double { t == .culture ? 5 * 86400 : oldest }
     /// The newest few straight news stories in a feed. A feed that is broken or odd gives nothing.
     static func read(_ data: Data, _ f: Feed, _ now: Date) -> [Headline] {
         var out: [Headline] = []
         for i in FeedReader.read(data) {
             guard let title = plain(i.title), let link = safe(i.link, f), let at = date(i.date), isNews(title, link, i.tags) else { continue }
             let age = now.timeIntervalSince(at)
-            guard age > -3600, age < oldest else { continue } // a clock a little ahead is fine, tomorrow's date is not
-            out.append(Headline(title: title, link: link, source: f.source, at: min(at, now), topic: f.topic))
+            guard age > -3600, age < oldest(f.topic) else { continue } // a clock a little ahead is fine, tomorrow's date is not
+            out.append(Headline(title: title, link: link, source: f.source, at: min(at, now), topic: f.topic, gist: gist(i.about, under: title)))
         }
         return Array(out.sorted { $0.at > $1.at }.prefix(kept))
     }
 
+    /// What it is about, in the publisher's words. Nothing is cut short: a whole article is no summary, and half a sentence isn't one either.
+    static func gist(_ raw: String, under title: String) -> String {
+        guard let s = plain(decoded(raw), 30...700), s.lowercased() != title.lowercased(), !["…", "...", "[…]", "[...]"].contains(where: s.hasSuffix), !s.contains("appeared first on") else { return "" }
+        return s
+    }
+
     /// Words only: no tags, no codes, no characters that hide or turn text around. Nothing is cut short; what does not fit is left out.
-    static func plain(_ raw: String) -> String? {
+    static func plain(_ raw: String, _ long: ClosedRange<Int> = 12...180) -> String? {
         func bare(_ s: String) -> String { s.replacingOccurrences(of: "</?[A-Za-z][^<>]*>", with: "", options: .regularExpression) }
         let s = bare(decoded(bare(raw)))
         let clean = String(String.UnicodeScalarView(s.unicodeScalars.compactMap { c in
@@ -151,7 +217,7 @@ final class Paper {
             default: return c
             }
         })).split(separator: " ").joined(separator: " ")
-        guard (12...180).contains(clean.count), clean.unicodeScalars.count < clean.count * 2, clean.contains(where: \.isLetter),
+        guard long.contains(clean.count), clean.unicodeScalars.count < clean.count * 2, clean.contains(where: \.isLetter),
               clean.range(of: "&#?[A-Za-z0-9]{2,8};", options: .regularExpression) == nil else { return nil }
         return clean
     }
@@ -205,8 +271,8 @@ final class Paper {
 
     private static let places: Set<String> = ["opinion", "opinions", "commentary", "editorial", "editorials", "analysis", "column", "columns", "columnists", "live", "live-news", "live-updates", "liveblog", "live-blog", "video", "videos", "watch",
         "photos", "pictures", "gallery", "galleries", "image-article", "podcast", "podcasts", "audio", "radio", "blog", "blogs", "sponsored", "sponsor", "partner", "partners", "paid", "shopping", "deals", "reviews", "review", "quiz", "newsletter", "newsletters", "show", "events"]
-    private static let kinds = ["opinion", "commentary", "analysis", "editorial", "column", "op-ed", "sponsored", "sponsor", "partner content", "paid content", "advertisement", "live", "live blog", "live updates", "video", "videos", "photos", "podcast", "podcasts", "review", "reviews", "deals", "apod", "events", "newsletter", "product-recalls"]
-    private static let starts = ["opinion", "analysis", "commentary", "editorial", "column", "op-ed", "review", "watch", "video", "live", "photos", "in photos", "in pictures", "pictures", "podcast", "listen", "sponsored", "quiz", "apod", "follow live", "letters"]
+    private static let kinds = ["soaps", "opinion", "commentary", "analysis", "editorial", "column", "op-ed", "sponsored", "sponsor", "partner content", "paid content", "advertisement", "live", "live blog", "live updates", "video", "videos", "photos", "podcast", "podcasts", "review", "reviews", "deals", "apod", "events", "newsletter", "product-recalls"]
+    private static let starts = ["opinion", "analysis", "commentary", "editorial", "column", "op-ed", "review", "watch", "video", "live", "photos", "in photos", "in pictures", "pictures", "podcast", "listen", "movie review", "film review", "tv review", "album review", "music review", "book review", "what's on", "what’s on", "recap", "sponsored", "quiz", "apod", "follow live", "letters"]
     private static let first: Set<String> = ["why", "how", "what", "here's", "here’s", "inside", "should", "in defense of"]
     /// The same few rules for every source, about the kind of piece and never about what it says: no opinion, live pages, videos,
     /// pictures, adverts, recalls or explainers, no questions, and nothing that shouts in capitals.
@@ -215,7 +281,7 @@ final class Paper {
         if link.pathComponents.contains(where: { places.contains($0.lowercased()) }) || link.path.lowercased().contains("live-updates") { return false }
         if tags.contains(where: { $0.lowercased().split(separator: "/").contains { kinds.contains($0.trimmingCharacters(in: .whitespaces)) } }) { return false }
         if starts.contains(where: { s in t.hasPrefix(s) && [":", " |", " -", " –", " —"].contains { t.dropFirst(s.count).hasPrefix($0) } }) { return false }
-        if t.hasPrefix("follow live") || t.hasPrefix("watch live") || t.contains("live updates") || t.contains("live blog") { return false }
+        if t.hasPrefix("follow live") || t.contains("timeline") || t.contains("explained") || t.hasPrefix("watch live") || t.contains("live updates") || t.contains("live blog") || t.contains("top headlines") { return false }
         if t.contains("?") || first.contains(where: { t.hasPrefix($0 + " ") }) { return false }
         let head = title.split(separator: ":", maxSplits: 1).first.map(String.init) ?? title // all of it, when there is no colon
         return !(head.filter(\.isLetter).count > 5 && head == head.uppercased())
@@ -223,11 +289,11 @@ final class Paper {
 
     // MARK: Putting the page together
 
-    /// Five at most. Whoever has had the fewest goes next, first by topic and then by source, so no one fills the page. Today before yesterday, then the newest.
-    static func mix(_ all: [Headline], now: Date, limit: Int = 5) -> [Headline] {
-        var left = all.filter { now.timeIntervalSince($0.at) < oldest }.sorted { ($0.at, $1.title) > ($1.at, $0.title) }, out: [Headline] = []
+    /// Five at most. Whoever has had the fewest goes next, first by topic and then by source, so no one fills the page. Today before yesterday, what several newsrooms have before what only one has, then the newest.
+    static func mix(_ all: [Headline], now: Date, limit: Int = 5, talk: [URL: [String]] = [:]) -> [Headline] {
+        var left = all.filter { now.timeIntervalSince($0.at) < oldest($0.topic) }.sorted { ($0.at, $1.title) > ($1.at, $0.title) }, out: [Headline] = []
         while out.count < limit, !left.isEmpty {
-            func rank(_ h: Headline) -> [Int] { [out.filter { $0.topic == h.topic }.count, now.timeIntervalSince(h.at) > 86400 ? 1 : 0, out.filter { $0.source == h.source }.count] }
+            func rank(_ h: Headline) -> [Int] { [out.filter { $0.topic == h.topic }.count, now.timeIntervalSince(h.at) > 86400 ? 1 : 0, -(talk[h.link]?.count ?? 0), out.filter { $0.source == h.source }.count] }
             let i = left.indices.min { rank(left[$0]).lexicographicallyPrecedes(rank(left[$1])) }! // the first of the best is the newest
             let next = left.remove(at: i)
             out.append(next)
@@ -248,10 +314,10 @@ final class Paper {
 
 /// Takes the few fields the paper needs out of RSS or Atom. A feed that declares anything of its own, goes too deep or is broken gives nothing.
 final class FeedReader: NSObject, XMLParserDelegate {
-    struct Item { var title = "", link = "", date = "", tags: [String] = [] }
+    struct Item { var title = "", link = "", date = "", about = "", tags: [String] = [] }
     private var items: [Item] = [], now: Item?, depth = 0, at = 0, field: String?, text = "", hostile = false
     static let most = 120, deepest = 32, longest = 2000
-    private static let fields: Set<String> = ["title", "link", "pubDate", "published", "updated", "dc:date", "category"]
+    private static let fields: Set<String> = ["title", "link", "pubDate", "published", "updated", "dc:date", "category", "description", "summary"]
 
     static func read(_ data: Data) -> [Item] {
         guard !data.isEmpty, data.count <= Fetch.limit else { return [] }
@@ -291,6 +357,7 @@ final class FeedReader: NSObject, XMLParserDelegate {
             switch f {
             case "title": if i.title.isEmpty { i.title = t }
             case "link": if i.link.isEmpty { i.link = t }
+            case "description", "summary": if i.about.isEmpty { i.about = t }
             case "category": if i.tags.count < 40, !t.isEmpty { i.tags.append(t) }
             case "updated": if i.date.isEmpty { i.date = t }
             default: i.date = t // when it came out, not when it was last touched
@@ -360,8 +427,8 @@ final class Fetch: NSObject, URLSessionDataDelegate {
 /// The folded paper next to Pip.
 final class FoldedPaper: StandingButton {
     init(press: @escaping () -> Void) {
-        super.init("The paper", says: "The paper, a few headlines", on: false, press: press)
-        toolTip = "The paper"
+        super.init("News", says: "News, a few short stories", on: false, press: press)
+        toolTip = "News"
         size(66, 60)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -371,36 +438,37 @@ final class FoldedPaper: StandingButton {
     }
 }
 
-/// One headline with its source and its age. A click opens the article in the browser.
-final class HeadlineRow: SoftButton {
-    static let width: CGFloat = 392, inset: CGFloat = 16
-    private let line: NSAttributedString, from: NSAttributedString, high: CGFloat
-    private var face: QuietFace!
-    override var corner: CGFloat { 14 }
-    override func feel(near: Bool, down: Bool) { face.feel(near: near, down: down) }
-
-    init(_ h: Headline, now: Date, press: @escaping () -> Void) {
-        let p = NSMutableParagraphStyle(); p.lineSpacing = 1
-        line = NSAttributedString(string: h.title, attributes: [.font: roundedFont(14, .semibold), .foregroundColor: NSColor.labelColor, .paragraphStyle: p])
-        from = NSAttributedString(string: "\(h.source), \(h.ago(now))", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor])
-        high = ceil(line.boundingRect(with: NSSize(width: Self.width - Self.inset * 2, height: 1000), options: .usesLineFragmentOrigin).height)
-        super.init(h.title, press: press)
-        face = QuietFace(in: layer!)
-        toolTip = "Opens in your browser"
-        setAccessibilityRole(.link)
-        setAccessibilityLabel("\(h.title). \(from.string)")
-        size(Self.width, high + 35)
+/// What a story is about, as it stands in the town.
+final class SceneView: StandingButton {
+    private let scene: CGImage?
+    override var lift: CGFloat { 7 }
+    override var corner: CGFloat { 20 }
+    init(_ s: Scene, side: CGFloat, press: @escaping () -> Void) {
+        scene = Self.picture(s)
+        super.init("", says: "A picture for this story", on: false, press: press)
+        size(side * 1.25, side)
     }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
-        face.draw(self, surface: bounds, scale: window?.backingScaleFactor ?? 2) { b in
-            from.draw(at: NSPoint(x: Self.inset, y: 8))
-            line.draw(with: NSRect(x: Self.inset, y: 26, width: b.width - Self.inset * 2, height: high), options: .usesLineFragmentOrigin)
-        }
-        CATransaction.begin(); CATransaction.setDisableActions(true) // a card, not a lozenge
-        face.slab.cornerRadius = corner
-        face.slab.shadowPath = CGPath(roundedRect: bounds, cornerWidth: corner, cornerHeight: corner, transform: nil)
-        CATransaction.commit()
+        guard let scene else { return }
+        let r = Self.fit(scene, bounds.insetBy(dx: 4, dy: 4))
+        thing.place(r, scene)
+    }
+    /// By day and without snow, cut to its edges.
+    static func picture(_ s: Scene) -> CGImage? {
+        let noon = Weather.snowyDay.clear
+        guard let i = TownArt.image(s.art, noon) else { return nil }
+        let e = TownArt.extent(s.art, noon), w = CGFloat(i.width), h = CGFloat(i.height)
+        return i.cropping(to: CGRect(x: e.minX * w, y: (1 - e.maxY) * h, width: e.width * w, height: e.height * h))
+    }
+    static func fit(_ i: CGImage, _ r: NSRect) -> NSRect {
+        let k = min(r.width / CGFloat(i.width), r.height / CGFloat(i.height)), s = NSSize(width: CGFloat(i.width) * k, height: CGFloat(i.height) * k)
+        return NSRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)
+    }
+    /// Into a view whose top is up.
+    static func draw(_ i: CGImage, in r: NSRect, _ c: CGContext) {
+        let r = fit(i, r)
+        NSImage(cgImage: i, size: r.size).draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
     }
 }
 
@@ -410,14 +478,14 @@ final class TopicTile: SoftButton {
     private var face: QuietFace!
     override var corner: CGFloat { 21 }
     override func feel(near: Bool, down: Bool) { face.feel(near: near, down: down) }
-    init(_ t: Topic, on: Bool, press: @escaping () -> Void) {
+    init(_ t: Topic, on: Bool, width: CGFloat, press: @escaping () -> Void) {
         self.on = on
         super.init(t.title, press: press)
         face = QuietFace(in: layer!, rests: on ? 0 : 1)
         setAccessibilityRole(.checkBox)
         setAccessibilityLabel(t.title)
         setAccessibilityValue(on ? 1 : 0)
-        size(118, 42)
+        size(width, 42)
     }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
@@ -437,8 +505,8 @@ final class TopicsButton: NSPopUpButton, NSMenuDelegate {
         super.init(frame: .zero, pullsDown: true)
         menu!.delegate = self
         menuNeedsUpdate(menu!)
-        toolTip = "Choose topics to get up to five headlines when a break starts."
-        setAccessibilityLabel("Headlines on breaks")
+        toolTip = "Choose topics to get up to five headlines on a break, and big stories in your town."
+        setAccessibilityLabel("News")
         app.paper.button = self
     }
     required init?(coder: NSCoder) { fatalError() }

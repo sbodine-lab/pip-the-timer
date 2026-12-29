@@ -6,8 +6,10 @@ import ObjectiveC
 
 /// Windows that open and take the keyboard only on paper. Nothing appears, and nobody's typing is interrupted.
 enum PaperWindows {
-    static var shown = Set<ObjectIdentifier>(), key: NSWindow?
+    static var shown = Set<ObjectIdentifier>(), key: NSWindow?, there = false
     static func install() {
+        guard !there else { return }
+        there = true
         func swap(_ name: String, _ block: Any) {
             let s = NSSelectorFromString(name)
             // Where the app's own windows find it: some of these belong to the panel, some to the window.
@@ -31,6 +33,14 @@ enum PaperWindows {
         let isKey: @convention(block) (NSWindow) -> Bool = { key === $0 }
         swap("orderFront:", order); swap("orderFrontRegardless", plain); swap("makeKeyAndOrderFront:", both); swap("makeKeyWindow", key1)
         swap("orderOut:", out); swap("close", shut); swap("isVisible", seen); swap("isKeyWindow", isKey)
+        // The other ways onto the screen: behind something, below or above it, and hung onto another window.
+        let beside: @convention(block) (NSWindow, Int, Int) -> Void = { w, how, _ in if how == 0 { w.orderOut(nil) } else { front(w) } }
+        let hang: @convention(block) (NSWindow, NSWindow, Int) -> Void = { _, w, _ in front(w) }
+        swap("orderBack:", order); swap("orderWindow:relativeTo:", beside); swap("addChildWindow:ordered:", hang)
+        // Nor a menu that waits for a click, nor the app itself to the front.
+        func still(_ c: AnyClass, _ name: String, _ block: Any) { if let m = class_getInstanceMethod(c, NSSelectorFromString(name)) { method_setImplementation(m, imp_implementationWithBlock(block)) } }
+        let menu: @convention(block) (NSMenu, Any?, NSPoint, Any?) -> Bool = { _, _, _, _ in false }, act: @convention(block) (NSApplication) -> Void = { _ in }, force: @convention(block) (NSApplication, Bool) -> Void = { _, _ in }
+        still(NSMenu.self, "popUpMenuPositioningItem:atLocation:inView:", menu); still(NSApplication.self, "activate", act); still(NSApplication.self, "activateIgnoringOtherApps:", force)
     }
 }
 
@@ -69,6 +79,7 @@ final class Played {
             if app.focus.watching { app.focus.look() }
             app.carrier.quiet()
             app.lookNow()
+            app.fetchNow()
         }
         Self.saw(app)
     }
@@ -83,7 +94,7 @@ func work() {
     let d = launch()
     d.welcomed = true; d.model.reset(); d.sounds.alarm = nil
     let mac = Played(d)
-    walkBack(d, mac); keepGoing(d, mac); openEnded(d, mac); holding(d, mac); yesterday(d, mac); playing(d)
+    walkBack(d, mac); keepGoing(d, mac); openEnded(d, mac); holding(d, mac); yesterday(d, mac); playing(d); nudged(d, mac)
     forget(); paths()
     result("work"); forget()
 }
@@ -134,7 +145,16 @@ func places() {
     // Blocking goes by every name a site has, but only those.
     let id2 = "local.simpletimer.tests.block", bd = UserDefaults(suiteName: id2)!; bd.removePersistentDomain(forName: id2); let b = Blocker(defaults: bd); b.looks = false
     check(Blocker.read("twitter.com, amazon.co.uk, dailymail.co.uk"), ["twitter.com", "amazon.co.uk", "dailymail.co.uk"], "what you typed is what is blocked")
-    b.set(["twitter.com"]); check(b.match("https://x.com/home"), "twitter.com", "X under its new name"); b.set(["x.com"]); check(b.match("https://mobile.twitter.com"), "x.com", "and its old one"); check(b.match("https://max.com"), nil, "nothing else"); bd.removePersistentDomain(forName: id2)
+    b.set(["twitter.com"]); check(b.match("https://x.com/home"), "twitter.com", "X under its new name"); b.set(["x.com"]); check(b.match("https://mobile.twitter.com"), "x.com", "and its old one"); check(b.match("https://max.com"), nil, "nothing else")
+    // A browser that takes its time: whatever happens on the timer meanwhile, it is asked once, and again only after it has answered.
+    let asked = DispatchSemaphore(value: 0), go = DispatchSemaphore(value: 0); var times = 0, there = true
+    b.lock = { nil }; b.front = { there ? Blocker.Front(browser: .chrome, id: "test.slow", pid: 0) : nil }
+    b.turnAway = { _, _ in times += 1; asked.signal(); go.wait(); return (nil, false) }
+    b.looks = true; b.check(); check(asked.wait(timeout: .now() + 2) == .success, true, "a browser is asked")
+    for i in 0..<50 { b.working = i % 2 == 0; b.check() }; wait(1.8); check(times, 1, "once, while it has not answered")
+    go.signal(); check(asked.wait(timeout: .now()) == .timedOut, true, "not twice at a time"); wait(1.2); check(times, 2, "and again after that")
+    there = false; go.signal(); wait(1.2); b.check(); check(times, 2, "never with no browser in front")
+    b.looks = false; b.check(); bd.removePersistentDomain(forName: id2)
 }
 
 /// Which browsers can say where you are. Made up here, because the real ones are nobody's business.
@@ -259,7 +279,7 @@ func walkBack(_ d: AppDelegate, _ mac: Played) {
     // Somewhere else you had worked before the break.
     c.leave(); d.resetTimer(); mac.at("canvas.school.edu/1"); d.startTimer(1500); mac.pass(20); mac.at("docs.google.com/essay"); mac.pass(20); d.begin("5 min break"); mac.at("canvas.school.edu/2"); mac.pass(330); check(hands.puts, 0, "and so is everything you had open in the session")
     breakEnds(at: "youtube.com/watch", using: true); mac.pass(10, using: true); check(c.step, .wait, "typing a comment: Pip waits"); check(hands.puts, 0, "with empty hands"); mac.typing = false; mac.pass(1); check(hands.puts, 0, "a pause is not the end of a word"); mac.pass(1.5); check(hands.puts, 1, "but this is")
-    breakEnds(at: "youtube.com/watch", using: true); mac.pass(30, using: true); check(c.step, .none, "still typing after twenty seconds: never mind"); mac.typing = false; mac.pass(60); check(hands.puts, 0, "for good")
+    breakEnds(at: "youtube.com/watch", using: true); mac.pass(22, using: true); check(c.step, .none, "still typing after twenty seconds: never mind"); mac.pass(10, using: true); check(c.step, .wait, "on a site you drift to he comes again, and waits for the end of the word"); mac.typing = false; mac.pass(60); check(hands.puts, 0, "and the first time he only asks")
     breakEnds(at: "youtube.com/watch") { hands.holding = true }; mac.pass(5); check(hands.puts, 0, "dragging something"); hands.holding = false; mac.pass(1); check(hands.puts, 1, "and let go of it")
     breakEnds(at: "youtube.com/watch") { Calls.pretend = true }; mac.pass(1); Calls.pretend = false; mac.pass(30); check(hands.puts, 0, "on a call, and not right after it either")
     breakEnds(at: "youtube.com/watch") { Spot.quit = { _ in true } }; mac.pass(30); check(c.step, .none, "the work app was quit"); check(hands.puts, 0, "so there is nowhere to go")
@@ -446,7 +466,7 @@ func yesterday(_ d: AppDelegate, _ mac: Played) {
     let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!, day = 86400.0
     /// What was set out to do: how long ago, and whether it got done. A day later it is asked about.
     func before(_ list: [(ago: Double, text: String, guess: Double, done: Bool)]) {
-        if m.hasTimer { d.resetTimer() }; d.dropOffer(); g.onBreak = false
+        if m.hasTimer { d.resetTimer() }; d.dropOffer(); g.onBreak = false; g.raised = nil
         d.defaults.removeObject(forKey: "aims.offered"); g.now = { noon }
         d.defaults.set(list.map { ["at": noon.addingTimeInterval(-$0.ago * day).timeIntervalSince1970, "text": $0.text, "guess": $0.guess, "spent": 900.0, "done": $0.done] as [String: Any] }, forKey: "aims"); a.load()
     }

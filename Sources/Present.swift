@@ -171,7 +171,7 @@ final class Unwrapping: NSView {
         for (l, y, h) in [(title, 88.0, 34.0), (line, 66, 18)] { l.alignment = .center; l.frame = NSRect(x: 0, y: y, width: Self.size.width, height: h); addSubview(l) }
         line.font = roundedFont(13, .medium); line.textColor = .secondaryLabelColor
         let n = next?.at ?? 0
-        say("Is that for ME?!", n == 1 ? "For your first session" : "For \(n) sessions")
+        say("Is that for me?!", n == 1 ? "For your first session" : "For \(n) sessions")
 
         // The two stand together in the middle.
         let big: CGFloat = 212, small: CGFloat = 138

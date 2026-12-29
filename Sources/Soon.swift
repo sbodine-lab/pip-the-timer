@@ -1,22 +1,10 @@
 import Foundation
 
-/// What makes the next session worth starting, in a few words: that something is near, never what it is. And what was the best so far, said once, when it happens.
+/// How far the next present is, and what was the best so far, said once, when it happens.
 extension Game {
     /// Sessions until the next present, counting the one that brings it.
     /// Nothing while one is waiting to be opened.
     var presentIn: Int? { waiting > 0 ? nil : nextPresent.map { max(1, $0.at - sessions.count) } }
-    /// The same for the town: a finished day always puts something up, and some things come by themselves.
-    var newsIn: Int? {
-        let left = size.rawValue - today.count
-        return [left > 0 ? left : nil, Extra.all.map(\.at).filter { $0 > best }.min().map { $0 - best }].compactMap { $0 }.min()
-    }
-    /// The nearest thing to look forward to. Too far away is not worth a word. `now` is for a session that is already running: then it is this one that brings it.
-    func soon(now: Bool = false) -> String? {
-        let present = presentIn ?? .max, news = newsIn ?? .max, n = min(present, news)
-        guard n <= 6 else { return nil }
-        if n == 1 { return (now ? "This one brings " : "The next one brings ") + (present <= news ? "a present" : "something new") }
-        return present <= news ? "A present in \(n) more" : "Something new for the town in \(n) more"
-    }
 
     /// Something never done before, for the session that did it. Not in the first days, when everything is a first.
     func record(_ s: Session) -> String? {
